@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BlackmagicDesign>
+    <Plugin>
+        <Id>com.texteditplugin.resolve.textedit</Id>
+        <Name>FS Text-based Editor</Name>
+        <Version>2.41.1</Version>
+        <Description>Edit the timeline by editing its transcript.</Description>
+        <FilePath>main.js</FilePath>
+    </Plugin>
+</BlackmagicDesign>

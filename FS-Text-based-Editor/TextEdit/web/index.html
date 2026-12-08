@@ -1,0 +1,3062 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FS Text-based Editor</title>
+<style>
+:root {
+  --bg: #1c1d20;
+  --panel: #232428;
+  --raise: #2c2d32;
+  --line: #36383e;
+  --text: #dedbd3;
+  --dim: #8f8d87;
+  --faint: #5e5d5a;
+  --play: #e1005f;
+  --now-bg: rgba(225, 0, 95, 0.22);
+  --sel: rgba(84, 132, 196, .36);
+  --sel-edge: #6b9bd6;
+  --hit: rgba(201, 162, 91, .28);
+  --filler: #c9a25b;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Yu Gothic UI", "Hiragino Sans", Arial, sans-serif;
+  --serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "BIZ UDGothic", monospace;
+  --read: var(--sans);
+  --read-size: 15px;
+  --read-lh: calc(var(--read-size) * 1.55);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 12.5px/1.4 var(--ui);
+  display: grid; grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--sel-edge); outline-offset: 1px; }
+
+/* header */
+.top { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px 8px; }
+.top h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .01em; }
+.top .tl { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top .conn { margin-left: auto; color: var(--dim); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.dot.on { background: #4fb477; }
+
+/* rows of controls */
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 14px; background: var(--panel); border-top: 1px solid var(--line); }
+.row label { color: var(--dim); display: flex; align-items: center; gap: 5px; }
+select, input[type=text], input[type=number] {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; height: 24px;
+}
+input[type=number] { width: 52px; }
+.btn {
+  background: var(--raise); border: 1px solid var(--line); border-radius: 3px;
+  height: 24px; padding: 0 9px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: #4a4c53; }
+.btn:disabled { opacity: .4; cursor: default; }
+/* the menus' accent: #e1005f (filled like Subtitles for the main action, an outline for what's on) */
+.btn.primary { background: var(--now-bg); border-color: rgba(225, 0, 95, 0.55); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: rgba(225, 0, 95, 0.34); border-color: rgba(225, 0, 95, 0.7); }
+.btn[aria-pressed=true] { background: #33363d; border-color: rgba(225, 0, 95, 0.5); }
+.lbl { color: var(--dim); cursor: help; }
+.search .qnav { padding: 2px 7px; font-size: 10px; line-height: 1.6; }
+.grp { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.seg { gap: 0; }
+.seg .btn { border-radius: 0; }
+.seg .btn:first-child { border-radius: 3px 0 0 3px; }
+.seg .btn:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
+.tlv { display: grid; grid-template-columns: minmax(260px, 30%) minmax(0, 1fr); gap: 12px; height: 100%; }
+main.mockview { padding: 8px 12px; overflow: hidden; }
+.tlv-list { overflow: auto; min-height: 0; padding-right: 4px; border-right: 1px solid var(--line); }
+.tlv-list .capbar { margin-left: 0; }
+.tlv-list .caprow { grid-template-columns: 110px minmax(0, 1fr) 66px; }
+.tlv-right { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-height: 0; min-width: 0; }
+.tlv-top { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.tlv-pvbox { flex: 1; min-height: 0; display: grid; place-items: center; }
+.pv { position: relative; background: #000; overflow: hidden; border-radius: 2px; }
+.pv video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.pv .pvcap { position: absolute; left: 6%; right: 6%; bottom: 14%; text-align: center; color: #fff; font: 600 clamp(12px, 3vh, 22px)/1.25 var(--sans);
+  text-shadow: 0 0 3px #000, 0 0 6px #000, 0 1px 2px #000; white-space: pre-line; pointer-events: none; }
+.pv .pvnote { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 12px; font-size: 12px; }
+.transport { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.transport .time, .tl-bar .time { font-variant-numeric: tabular-nums; color: var(--text); min-width: 100px; }
+.tlv-tl { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; min-height: 0; }
+.tl-bar { display: flex; gap: 10px; align-items: center; }
+.tl-bar .time { color: #4ea3ff; font-weight: 600; }
+.tl-bar input[type=range] { width: 180px; }
+.tl-wrap { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); cursor: default; }
+.tl-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lvpick { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 20; }
+.lvpanel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; width: min(820px, 94vw);
+  max-height: 90vh; overflow: auto; }
+.lvpanel h2 { font-size: 14px; margin: 0 0 6px; }
+.lvpanel .hint { color: var(--dim); margin: 0 0 12px; line-height: 1.5; }
+.lvgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.lvsrc { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 6px; cursor: pointer; color: var(--text); text-align: left; }
+.lvsrc:hover { border-color: var(--sel-edge); }
+.lvsrc img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; display: block; margin-bottom: 4px; }
+.lvsrc span { font-size: 11.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvstage { position: relative; width: 100%; background: #000; cursor: crosshair; user-select: none; }
+.lvstage video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lvrect { position: absolute; border: 2px solid #e1005f; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); }
+.lvpanel .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.capbar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px 164px; color: var(--dim); flex-wrap: wrap;
+  position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 6px 0; }  /* stays at the top as the list scrolls */
+.capbar .capinfo { flex-basis: 100%; font-size: 12px; }
+#stopBtn { height: 20px; padding: 0 8px; margin-left: 8px; border-color: rgba(225, 0, 95, 0.5); }
+/* Instructions: the Subtitles magenta at half the strength */
+.btn.help { background: rgba(225, 0, 95, 0.11); border-color: rgba(225, 0, 95, 0.28); }
+.tk.pz.missed { color: #ff6b6b; border-bottom: 1px dashed #ff6b6b; cursor: pointer; }
+.tk.pz.scut { color: #ff4d94; cursor: pointer; }
+.tk.pz.scut .sx { padding: 0 1px; border-radius: 2px; }
+.tk.pz.scut .sx:hover { background: rgba(225, 0, 95, 0.25); }
+.tk.pz.scut.off { color: var(--faint); text-decoration: line-through; }
+.tk.pz.skept { color: var(--dim); }
+.notice.silence { border-left-color: #e1005f; }
+#docNotes { max-height: 30vh; overflow-y: auto; padding: 8px 20px 0 6px; }
+#docNotes:empty, #docNotes[hidden] { display: none; }
+.mprompt { position: fixed; z-index: 60; max-width: 420px; background: var(--panel); color: var(--text);
+  border: 1px solid #ff6b6b; border-radius: 6px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font: 13px/1.5 var(--ui); }
+.mprompt .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.btn.help:hover { background: rgba(225, 0, 95, 0.18); }
+#helpDlg { width: min(860px, 92vw); max-height: 86vh; padding: 0; }
+#helpDlg .helpbar { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+#helpDlg .helpbar h2 { margin: 0; flex: 1; }
+#helpBody { padding: 4px 22px 22px; overflow: auto; max-height: calc(86vh - 52px); line-height: 1.6; font-size: 13px; }
+#helpBody h3 { font-size: 15px; margin: 22px 0 6px; }
+#helpBody h4 { font-size: 13px; margin: 16px 0 4px; }
+#helpBody p, #helpBody li { color: var(--text); }
+#helpBody .step { border-left: 3px solid rgba(225, 0, 95, 0.55); padding: 2px 0 2px 12px; margin: 14px 0; }
+#helpBody kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); }
+#helpBody a { color: #ff5c9d; }
+#helpBody .note { color: var(--dim); }
+.capbar .dirty { color: var(--filler); }
+.cap { margin: 0; font-family: var(--read); font-size: var(--read-size); line-height: var(--read-lh);
+  white-space: pre-line; cursor: pointer; border-radius: 3px; padding: 0 4px; position: relative; }
+.cap:hover { background: rgba(255,255,255,.05); }
+.cap.now { background: rgba(225, 0, 95, 0.3); box-shadow: 0 0 0 2px rgba(225, 0, 95, 0.3); color: #fff; }
+#subs { background: var(--now-bg); border-color: rgba(225, 0, 95, 0.55); color: #fff; }
+#subs:hover { background: rgba(225, 0, 95, 0.34); }
+.cap.opening { background: var(--raise); opacity: .7; }
+.cap[contenteditable=true] { background: var(--raise); box-shadow: 0 0 0 1px var(--sel-edge); outline: none; cursor: text; color: #fff; }
+.cap.edited::before { content: ""; position: absolute; left: -10px; top: .55em; width: 5px; height: 5px; border-radius: 50%; background: var(--filler); }
+.caprow { display: grid; grid-template-columns: 150px minmax(0, 1fr) 66px; gap: 0 14px; margin-bottom: .35em; align-items: start; }
+.capacts { display: flex; gap: 2px; justify-content: flex-end; }
+.caprow .del { visibility: hidden; background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: var(--read-lh); }
+.caprow:hover .del { visibility: visible; }
+@media (max-width: 640px) { .caprow { grid-template-columns: minmax(0, 1fr) 24px; } .caprow .gutter { grid-column: 1 / -1; } .capbar { margin-left: 0; } }
+.row label.check { cursor: pointer; user-select: none; gap: 5px; }
+.row label.check input { margin: 0; accent-color: #e1005f; width: 14px; height: 14px; opacity: 0.5; }
+.toggles { display: flex; flex-wrap: wrap; gap: 4px; }
+.toggles .btn { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.toggles .none { color: var(--faint); }
+.sep { width: 1px; height: 18px; background: rgba(225, 0, 95, 0.35); margin: 0 4px; }
+.grow { flex: 1; }
+.search { position: relative; display: flex; align-items: center; gap: 4px; }
+.search input { width: 180px; }
+.count { color: var(--dim); min-width: 44px; font-variant-numeric: tabular-nums; }
+
+.progress { height: 2px; background: transparent; position: relative; overflow: hidden; }
+.progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--sel-edge); transition: width .2s; }
+.progress.busy i { width: 30%; animation: slide 1.1s linear infinite; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+
+/* Setup & Processing */
+#setup { overflow: auto; padding: 16px 20px 40px; }
+#setup .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; max-width: 1100px; }
+#setup .scard { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+#setup .scard.wide { grid-column: 1 / -1; }
+#setup h2 { font-size: 13px; font-weight: 600; margin: 0; }
+#setup .hint { color: var(--dim); margin: 0; line-height: 1.5; max-width: 80ch; }
+#setup .hint.small { font-size: 11.5px; }
+#setup .hint:empty { display: none; }
+#setup .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+#setup label { color: var(--dim); display: flex; align-items: center; gap: 6px; }
+#setup label.check { cursor: pointer; user-select: none; }
+#setup label.check input { margin: 0; accent-color: #e1005f; width: 14px; height: 14px; opacity: 0.5; }
+#setup .mcgrid { display: grid; grid-template-columns: 110px minmax(120px, 200px) minmax(120px, 200px) auto; gap: 6px 10px; align-items: center; justify-content: start; }
+#setup .mcgrid:empty { display: none; }
+#setup .mchead { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+#setup .mclbl { color: var(--text); }
+#setup .mcnone { color: var(--faint); }
+#setup .mcx { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; padding: 0 4px; justify-self: start; }
+/* transcript */
+main { overflow: auto; padding: 18px 20px 40vh 6px; outline: none; }
+main.busy { pointer-events: none; opacity: .55; }
+.notice { margin: 0 0 12px 164px; padding: 10px 12px; background: var(--panel); border-left: 2px solid var(--filler); color: var(--text); }
+.notice .btn { margin-left: 8px; }
+.empty { max-width: 52ch; margin: 12vh auto 0; color: var(--dim); font-size: 13.5px; line-height: 1.6; }
+.empty strong { color: var(--text); font-weight: 600; display: block; margin-bottom: 4px; font-size: 14px; }
+
+.para { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0 14px; margin-bottom: .55em; }
+.ts {
+  background: none; border: 0; padding: 0; cursor: pointer; text-align: right; color: var(--faint);
+  font: 11.5px/var(--read-lh) var(--ui); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none;
+}
+.ts:hover { color: var(--dim); }
+.gutter { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; min-width: 0; }
+.who { font: 600 11.5px/var(--read-lh) var(--ui); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who.t1 { color: #9fb7d6; } .who.t2 { color: #c9a7d9; } .who.t3 { color: #9ccfb4; } .who.t4 { color: #d8b98f; }
+.para p {
+  margin: 0; font-family: var(--read); font-size: var(--read-size); line-height: var(--read-lh);
+  user-select: none; -webkit-user-select: none;
+  hanging-punctuation: first; overflow-wrap: anywhere;
+}
+.tk { cursor: text; border-radius: 2px; position: relative; }
+.tk:hover { background: rgba(255,255,255,.05); }
+.w.lo { text-decoration: underline dotted var(--faint); text-underline-offset: 4px; }
+.w.f { color: var(--filler); text-decoration: underline dotted var(--filler); text-underline-offset: 4px; }
+.pz { color: var(--faint); font-family: var(--ui); font-size: 12px; }
+.chip { font: 12px var(--ui); color: var(--dim); border: 1px dashed var(--line); padding: 1px 6px; border-radius: 3px; }
+.tk.hit { background: var(--hit); }
+.tk.sel { background: var(--sel); box-shadow: 0 0 0 1px var(--sel), .28em 0 0 1px var(--sel); }
+.tk { transition: background-color .12s ease-out, box-shadow .12s ease-out; }
+.tk.now { background: rgba(225, 0, 95, 0.3); box-shadow: 0 0 0 2px rgba(225, 0, 95, 0.3); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .tk { transition: none; } }
+.cut { display: inline-block; width: 1px; height: .95em; background: var(--faint); vertical-align: -0.12em; margin: 0 3px 0 1px; opacity: .7; }
+.tk[contenteditable=true] { background: var(--raise); box-shadow: 0 0 0 1px var(--sel-edge); outline: none; color: #fff; }
+
+footer { display: flex; gap: 12px; align-items: center; padding: 6px 14px; border-top: 1px solid var(--line); color: var(--dim); background: var(--panel); }
+footer .keys { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+footer kbd { font: inherit; color: var(--text); }
+footer .status { margin-left: auto; white-space: nowrap; }
+footer .build { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+footer .following { color: var(--play); }
+.toast {
+  position: fixed; left: 50%; top: 64px; transform: translateX(-50%); max-width: min(560px, 92vw); z-index: 70;
+  background: #3b2224; border: 1px solid #6b3337; color: #f1d6d6; padding: 10px 18px; border-radius: 18px;
+  display: none; line-height: 1.45; text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); cursor: pointer;
+}
+.toast.show { display: block; animation: bubble-in .18s ease-out; }
+@keyframes bubble-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+footer .msg { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; color: var(--text); }
+footer .msg[hidden] { display: none; }
+.spk { color: var(--faint); margin-left: 8px; font-size: 12px; }
+footer #msgOk { flex: none; }
+footer .msg .mtext { min-width: 0; max-height: 2.9em; overflow: auto; line-height: 1.4; }
+footer .msg.error .mtext { color: #f1b6b6; }
+footer .msg .mact { display: flex; gap: 6px; flex-shrink: 0; }
+footer .msg .mact .btn { height: 22px; padding: 0 8px; }
+footer .msg .mcount { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+footer .msg .x { background: none; border: 0; color: var(--dim); font-size: 16px; cursor: pointer; padding: 0 4px; }
+footer .msg .x:hover { color: var(--text); }
+.toast.info { background: var(--raise); border-color: var(--line); color: var(--text); }
+
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 16px 18px; width: min(460px, 92vw); max-height: 90vh; overflow: auto; }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog h2 { font-size: 14px; margin: 0 0 6px; }
+dialog .hint { color: var(--dim); margin: 0 0 12px; line-height: 1.5; }
+dialog label { color: var(--dim); display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 8px; margin: 6px 0; }
+dialog label.full { grid-template-columns: 1fr 220px; }
+dialog input, dialog select { width: 100%; }
+dialog h3 { font-size: 12.5px; margin: 16px 0 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.chips .chip { display: inline-flex; align-items: center; gap: 4px; border-style: solid; color: var(--text); padding: 2px 4px 2px 8px; }
+.chips .chip button { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 3px; font-size: 13px; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+.notice.info { border-left-color: var(--sel-edge); }
+.notice.banner { margin: 10px 20px 0 20px; line-height: 1.5; }
+.notice .x { float: right; background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 14px; margin: -4px -6px 0 8px; }
+
+@media (max-width: 640px) {
+  .para { grid-template-columns: minmax(0, 1fr); }
+  .notice { margin-left: 0; }
+  .gutter { justify-content: flex-start; }
+  .ts, .who { text-align: left; line-height: 18px; }
+  .search input { width: 120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress.busy i { animation: none; width: 100%; opacity: .6; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>FS Text-based Editor</h1>
+  <span class="tl" id="tlName"></span><span class="spk" id="spkFrom" hidden></span>
+  <span class="conn"><span class="dot" id="dot"></span><span id="connText">Connecting…</span>
+    <button class="btn" id="refresh" title="Reconnect to Resolve and reload the transcript for the open timeline">Refresh</button></span>
+  <button class="btn" id="langBtn" title="日本語に切り替え">日本語</button>
+  <button class="btn help" id="helpBtn" title="How to use FS Text-based Editor, step by step">Instructions</button>
+</header>
+
+<div class="row" id="trackRow">
+  <span class="lbl" title="Audio tracks to transcribe (and, for Mute Bleed and the multi-camera editor, one mic each). Cuts are made by Resolve's Ripple Delete, which cuts every track whose Auto Track Selector is on; after each cut, the selected tracks are checked to make sure they stayed in sync.">Dialogue</span>
+  <span class="toggles" id="aTracks"></span>
+  <span class="sep"></span>
+  <span class="lbl" title="Video tracks that must stay in sync with the dialogue: checked after each cut. Selecting a track here doesn't decide whether it's cut; Resolve cuts every track whose Auto Track Selector is on. To leave B-roll or music where it is, turn off its Auto Track Selector in Resolve's track header.">Picture</span>
+  <span class="toggles" id="vTracks"></span>
+  <span class="grow"></span>
+  <span class="grp"><button class="btn" id="exportData" title="Save everything worked out here (transcripts with your edits, Mute Bleed / multi-camera analyses, voice fingerprints, the names &amp; terms list) in a folder “FS Text-based Editor export” inside the folder you choose, to use on another computer with Import data. The recordings are recognised by their content there, whatever drive they’re on.">Export data</button>
+  <label class="check" title="Include every project’s transcripts and analyses, not only those of projects opened with this panel since version 2.37. If any are still kept the old way, Resolve opens each project in turn to find them (the open one is saved first, and opened again at the end)."><input type="checkbox" id="exportAll"> all projects</label>
+  <label class="check" title="Put the downloaded models (transcription, alignment, voice recognition, sound classifier) in the export folder too, so the other computer needn’t download them. Models already in that folder from an earlier export aren’t copied again."><input type="checkbox" id="exportModels"> with models</label></span>
+  <button class="btn" id="importData" title="Bring in an export folder made by Export data on another computer: choose the folder “FS Text-based Editor export”. What’s here already stays; a transcript edited later over there replaces the one here. Models in it that this computer doesn’t have are put in place.">Import data</button>
+  <input type="file" id="importFile" webkitdirectory multiple hidden>
+</div>
+
+<div class="row">
+  <label>Transcription Model
+    <select id="model" class="no-i18n">
+      <option value="base">Base</option>
+      <option value="small">Small</option>
+      <option value="medium">Medium</option>
+      <option value="large-v3-turbo">Large turbo</option>
+      <option value="large-v3">Large</option>
+      <option value="nyrahealth/faster_CrisperWhisper" title="Whisper Large v3 retrained to write down exactly what was said, fillers included, mainly in English. Slower than Large turbo; about 3 GB. Non-commercial use only (CC-BY-NC 4.0).">CrisperWhisper (verbatim)</option>
+    </select>
+  </label>
+  <label>Language <input type="text" id="lang" placeholder="Auto" style="width:64px" title="Two-letter code, e.g. en, ja, es. Leave blank to detect."></label>
+  <button class="btn" id="namesBtn" title="Glossary: names and terms, spelled your way everywhere">Glossary…</button>
+  <label title="How word timings are worked out: Audio Sharpen (built in: follows each word's sound on its mic; quick, nothing to download), or an alignment model, which knows what each word should sound like (more precise; downloaded once)">Alignment Model
+    <select id="timing">
+      <option value="sharpen" title="Built in: follows each word's sound on its own mic. Quick, nothing to download.">Audio Sharpen (faster)</option>
+      <option value="align" title="wav2vec2-base-960h, Meta's English speech model (about 380 MB). Apache 2.0 licence.">wav2vec 2.0 (English)</option>
+      <option value="mms" title="mms-300m-1130-forced-aligner, Meta's Massively Multilingual Speech aligner (about 0.6–1.2 GB): many languages, better on conversation in published tests. Non-commercial use only (CC-BY-NC 4.0).">MMS (multilingual)</option>
+    </select>
+  </label>
+  <button class="btn primary" id="transcribe">Transcribe</button>
+  <button class="btn" id="retranscribe" hidden>Re-transcribe</button>
+  <span class="sep"></span>
+  <button class="btn" id="shortcuts">Shortcuts…</button>
+  <span class="grow"></span>
+  <button class="btn" id="undo" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
+  <button class="btn" id="redo" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+</div>
+
+<div class="row">
+  <span class="grp seg" role="tablist">
+    <button class="btn" id="viewSetup" role="tab" aria-pressed="false" title="Organize and sync, Remove Silence, Mute bleed and the multi-camera editor">Setup &amp; Processing</button>
+    <button class="btn" id="viewTranscript" role="tab" aria-pressed="true">Transcript</button>
+    <button class="btn" id="viewCaptions" role="tab" aria-pressed="false" title="Edit the subtitles on Subtitle 1">Captions</button>
+  </span>
+  <div class="search">
+    <input type="text" id="q" placeholder="Find in transcript" aria-label="Find in transcript"
+      title="Enter or ↓: next match · Shift+Enter or ↑: previous · F3 / Shift+F3 from anywhere · Esc: clear">
+    <button class="btn qnav" id="qPrev" data-keep-focus title="Previous match (Shift+Enter, ↑, Shift+F3)" aria-label="Previous match">▲</button>
+    <button class="btn qnav" id="qNext" data-keep-focus title="Next match (Enter, ↓, F3)" aria-label="Next match">▼</button>
+    <span class="count" id="qCount"></span>
+  </div>
+  <span class="sep"></span>
+  <span class="grp"><button class="btn" id="subs" title="Make subtitles for this timeline from its transcript: an .srt file, added to Subtitle 1 when Resolve allows it">Subtitles</button>
+  <select id="subFormat" aria-label="Subtitle format" title="How long each subtitle line can be">
+    <option value="1x10" selected>1 line · 10 characters</option>
+    <option value="1x24">1 line · 24 characters</option>
+    <option value="2x42">2 lines · 42 characters</option>
+    <option value="custom">Custom…</option>
+  </select>
+  <span id="subCustom" class="grp" hidden>
+    <select id="subLines" aria-label="Lines per subtitle"><option value="1">1 line</option><option value="2">2 lines</option></select>
+    <input type="number" id="subChars" min="4" max="80" value="16" aria-label="Characters per line" title="Most characters on a line" style="width:56px">
+    <span style="color:var(--dim)">characters</span>
+  </span></span>
+  <span class="sep"></span>
+  <button class="btn" id="newTl" title="A new timeline from what's selected: words selected here (just that part, on every track), or, with no words selected, the clips selected on Resolve's timeline (made the way Convert compound clips makes timelines; needs the New Compound Clip and Decompose in Place shortcuts). Vertical and the name box apply to both.">New timeline from selection</button>
+  <span class="grp"><button class="btn" id="convert" title="Give every compound clip in the project its own timeline, decomposed into ordinary clips the transcript can read. Originals are left as they are.">Convert compound clips</button>
+  <label class="check" title="New timelines from both buttons (New timeline from selection, Convert compound clips) are 1080 × 1920 portrait. Untick to keep the project's resolution."><input type="checkbox" id="convVertical" checked> Vertical</label>
+  <label title="New timelines are named this plus a number: short1, short2… (the next free numbers). Put # where the number should go, e.g. Ep2 # → Ep2 1, Ep2 2…">as
+    <input type="text" id="convName" value="short" spellcheck="false" style="width:84px" aria-label="Name for converted timelines"></label></span>
+  <button class="btn" id="cleanNames" title="Take “(bleed muted)”, “(backchannels softened)”, “(multicam)” and “(synced)” off timeline names, where the original timeline has been deleted">Clean up names</button>
+  <span class="sep"></span>
+  <span class="grow"></span>
+  <label title="Transcript text">Text
+    <select id="font">
+      <option value="sans">Sans</option>
+      <option value="serif">Serif</option>
+      <option value="mono">Mono</option>
+    </select>
+    <select id="size" aria-label="Text size">
+      <option value="13">Small</option>
+      <option value="15" selected>Medium</option>
+      <option value="17">Large</option>
+      <option value="20">Extra large</option>
+    </select>
+  </label>
+  <button class="btn" id="handback" aria-pressed="false" title="After you click or select words, bring Resolve back to the front so your keys work there">Back to Resolve</button>
+  <button class="btn" id="follow" aria-pressed="true" title="Scroll the transcript with the playhead">Follow</button>
+  <button class="btn" id="inout" aria-pressed="false" title="Set the timeline In and Out points to the selected text">Set In/Out</button>
+  <button class="btn" id="compareBtn" title="Compare the two alignment models: wav2vec 2.0's subtitles on Subtitle 1 and MMS's on Subtitle 2 (or markers where they disagree)">Compare</button>
+</div>
+
+<div class="progress" id="progress"><i></i></div>
+
+<div id="banners"><div id="docNotes" class="notes"></div></div>
+<main id="doc" tabindex="0" aria-label="Transcript"></main>
+<section id="setup" hidden aria-label="Setup and Processing">
+  <div class="sgrid">
+  <div class="scard">
+    <h2>Organize &amp; Sync Timeline</h2>
+    <p class="hint">Lines up every camera and recorder on a NEW timeline, its name ending in “(synced)”. Recordings from the same device (the same folder) go on one track, in order.</p>
+    <div class="srow"><label>From <select id="syncSource">
+      <option value="timeline">The open timeline</option>
+      <option value="pool">Everything in the Media Pool</option>
+    </select></label></div>
+    <div class="srow"><label>Line up by <select id="syncMethod">
+      <option value="timecode+sound">Timecode, then sound for the rest</option>
+      <option value="timecode">Timecode only</option>
+      <option value="waveform">Sound only</option>
+    </select></label></div>
+    <p class="hint small" id="syncMethodHint"></p>
+    <div class="srow"><label class="check" title="After lining up, check each clip against the main recorder at a few points, to the millisecond, and report any that drift (a camera whose clock runs fast or slow). Reads stretches of every clip’s sound, so it takes longer."><input type="checkbox" id="syncFine"> Fine-tune and check drift (slower)</label></div>
+    <div class="srow"><button class="btn primary" id="syncBtn">Organize &amp; sync</button></div>
+  </div>
+
+  <div class="scard">
+    <h2>Remove Silence &amp; Filler Words</h2>
+    <p class="hint">Dead air (no words, and every dialogue mic quiet) shortened to the gap set here. Both show what they’d cut in the transcript first; nothing changes until you apply it. With words selected in the transcript, only that part.</p>
+    <div class="srow"><button class="btn" id="silenceBtn" title="Find dead air (no words, and every dialogue mic quiet) and shorten it to the gap set here. Shows what it would cut before anything changes">Remove Silence</button>
+    <label class="mini" title="The pause left where silence is removed">gap <input type="number" id="silenceGap" min="0" max="2" step="0.05" value="0.3" style="width:56px" aria-label="Gap to leave, in seconds"> s</label>
+    <select id="silenceBreaths" aria-label="Breaths" title="What to do with breaths in the silence">
+      <option value="keep_before">Keep breath before speech</option>
+      <option value="cut">Cut breaths</option>
+      <option value="keep">Keep all breaths</option>
+    </select></div>
+    <div class="srow"><button class="btn" id="delFillers" disabled>Remove filler words</button></div>
+  </div>
+
+  <div class="scard">
+    <h2>Mute Bleed</h2>
+    <p class="hint">Switches off each mic where it only picks up someone else, on a NEW timeline, its name ending in “(bleed muted)”. Uses the dialogue tracks chosen at the top. Analyze first: it keeps running if you switch pages or timelines, and what it would mute is also shown in the transcript.</p>
+    <div class="srow"><button class="btn anaBtn" id="bleedAnalyze" title="Work out who's speaking on each mic, and where each mic only picks up someone else (bleed). Mute Bleed and the multi-camera editor share it. Nothing changes yet">Analyze</button>
+    <button class="btn primary" id="bleedApplyBtn" disabled title="Make the new timeline with the analyzed bleed switched off (ready once Analyze is done)">Mute Bleed</button></div>
+    <div class="srow"><label class="check" title="With Mute Bleed: a short “mm”, “mhm”, “hmm” or “uh-huh” on its own is turned down 5 dB, unless it's already more than 5 dB quieter than that person's usual speech on their mic"><input type="checkbox" id="bleedLower"> Soften backchannels</label>
+    <button class="btn" id="lowerBtn" disabled title="Only turn the backchannels down (no bleed muted), on a new timeline">Soften backchannels</button></div>
+    <p class="hint small" id="bleedState"></p>
+  </div>
+
+  <div class="scard wide">
+    <h2>Multi-Camera Editor</h2>
+    <p class="hint">Cuts between the cameras by who’s speaking (Mute bleed’s voice recognition), on a NEW timeline, its name ending in “(multicam)”.</p>
+    <div class="mcgrid">
+      <span class="mchead"></span><span class="mchead">Mic</span><span class="mchead">Camera</span><span></span>
+      <span class="mclbl">Speaker A</span><select id="mcA_audio" aria-label="Speaker A mic"></select><select id="mcA_video" aria-label="Speaker A camera"></select><span></span>
+      <span class="mclbl">Speaker B</span><select id="mcB_audio" aria-label="Speaker B mic"></select><select id="mcB_video" aria-label="Speaker B camera"></select><span></span>
+      <span class="mclbl">Wide angle</span><span class="mcnone">(no dedicated mic)</span><select id="mcWide" aria-label="Wide camera"></select><span></span>
+    </div>
+    <div id="mcExtra" class="mcgrid"></div>
+    <div class="srow"><button class="btn" id="mcAddCam" title="Another camera (up to 10 cameras in all): give it to a speaker, or to nobody to use it as another wide">+ Add camera</button></div>
+    <div class="srow">
+      <label title="About how much of the time is on the wide shot: very low 5%, low 10%, medium 15%, high 22%, very high 30%. It goes first on the stretches where the conversation goes back and forth, for as long as they last, the liveliest first; next on stretches with a lot of reactions and confirmations from the listener; and the rest breaks up the longest stretches of one person speaking, from one pause to another. No shot is ever shorter than 1.5 s">Wide shots <select id="mcWideLevel">
+        <option value="very low">Very low</option><option value="low" selected>Low</option><option value="medium">Medium</option>
+        <option value="high">High</option><option value="very high">Very high</option></select></label>
+      <label title="A brief cut to the listener when they react during the other person's turn. Minimal: only reactions in words, like “oh” or “I see”. Very low: those, and about 15% of the “ah”s and “mhm”s. Low: about 25%. Medium: about half. High: about 75%. All: every one">Cut to reactions <select id="mcFiller">
+        <option value="none">None</option><option value="minimal">Minimal</option><option value="very low">Very low</option><option value="low" selected>Low</option><option value="medium">Medium</option><option value="high">High</option><option value="all">All</option></select></label>
+    </div>
+    <div class="srow"><button class="btn anaBtn" id="mcAnalyze" title="Work out who's speaking on each mic (shared with Mute Bleed). Nothing changes yet">Analyze</button>
+    <button class="btn primary" id="mcBtn" disabled title="Make the multi-camera edit as a new timeline (ready once Analyze is done)">Create Edit</button></div>
+    <p class="hint small" id="mcState"></p>
+  </div>
+  </div>
+</section>
+
+<footer>
+  <span class="msg" id="msg" hidden><span class="mtext" id="msgText"></span><span class="mact" id="msgActs"></span><span class="mcount" id="msgCount"></span></span>
+  <span class="keys" id="keysHint">Click a word to move Resolve’s playhead · Drag across words to set In/Out · then use your own keys in Resolve · Double-click to fix a word</span>
+  <span class="status" id="status"></span>
+  <button class="btn" id="stopBtn" hidden title="Stop what's running (at its next safe point)">Stop</button>
+  <button class="btn" id="msgOk" hidden title="Dismiss this message (shows the next one, if there is one)">OK</button>
+  <span class="build" id="build" title="FS Text-based Editor version"></span>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<dialog id="helpDlg">
+  <div class="helpbar"><h2 id="helpTitle">Instructions</h2>
+    <button class="btn" id="helpClose" aria-label="Close">Close</button></div>
+  <div id="helpBody">Loading…</div>
+</dialog>
+<dialog id="namesDlg">
+  <form method="dialog">
+    <h2>Glossary</h2>
+    <p class="hint">One per line, spelled the way you want them (Tobi, Tokyo, DaVinci Resolve). Wherever the
+      transcript has them, in any capitals, they're shown your way, in the transcript and the subtitles.
+      For a word the transcription gets wrong, write the wrong word, an arrow, and the right one:
+      <b>cento → sento</b> (or -&gt; or =). Every “cento” is then shown as “sento” (and “Sento” starting a sentence).
+      They're also given to the transcription model as hints, which helps it recognise them in new
+      transcriptions. Correcting a word only by its capitals adds it here.</p>
+    <textarea id="namesText" rows="12" spellcheck="false" style="width:100%; font: 13px/1.5 var(--sans);
+      background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px"></textarea>
+    <div class="actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" id="namesSave" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="keysDlg">
+  <form method="dialog">
+    <h2>Resolve shortcuts</h2>
+    <p class="hint">Used only by <b>Remove filler words</b>, <b>Remove Silence</b> and Delete inside this panel, which
+      press Ripple delete in Resolve once per cut. They must match your keyboard layout in Resolve
+      (DaVinci Resolve &gt; Keyboard Customization).</p>
+    <label class="full">Start from
+      <select id="preset"></select>
+    </label>
+    <div id="keyFields" class="fields"></div>
+    <h3>Play and stop</h3>
+    <p class="hint" id="playVia">Space in the panel presses Space in Resolve for you.</p>
+    <button class="btn" type="button" id="playTest">Try Resolve's own play command</button>
+    <span id="playAsk" hidden> Did Resolve start playing?
+      <button class="btn" type="button" id="playYes">Yes, use it</button> <button class="btn" type="button" id="playNo">No</button></span>
+    <div class="actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" id="saveKeys" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const docEl = $("doc");
+  // ---------- shared state ----------
+  const UI_BUILD = "2.41.1";                // must match VERSION; the helper reports its own
+  let doc = null, els = [], starts = [];   // the transcript, its word elements, their start times
+  let shown = null;                        // the selection range currently painted
+  let lastDown = null;                     // last word pressed, for double-click detection
+  let editing = null;                      // the word being corrected, if any
+  let mode = "native", keyInfo = null;     // edit mode and shortcut settings from the helper
+  let view = "transcript";                 // or "captions" or "setup" (Setup & Processing)
+  let caps = null, capEls = [], capNow = -1, capDirty = 0;  // the caption editor
+  const canStep = (own) => own || (keyInfo && keyInfo.available);
+  let anchor = -1, focus = -1, dragging = false;
+  let nowIdx = -1, lastUserScroll = 0, busy = false;
+  let hits = [], hitAt = -1, jobWasRunning = false;
+
+  // ---------- api ----------
+  // Every request has a time limit, so a busy Resolve can never freeze the panel's update loops.
+  const LONG = new Set(["/api/delete", "/api/delete_range", "/api/undo", "/api/redo", "/api/trim", "/api/correct", "/api/refresh", "/api/transcribe", "/api/compare", "/api/from_selection"]);
+  async function api(path, body, timeout) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout || (LONG.has(path) ? 180000 : 8000));
+    const raw = body instanceof Blob;  // (a file, sent as it is)
+    const opt = body === undefined ? { headers: { "X-TextEdit": "1" }, signal: ctl.signal }
+      : { method: "POST", headers: { "Content-Type": raw ? "application/zip" : "application/json", "X-TextEdit": "1" },
+          body: raw ? body : JSON.stringify(body), signal: ctl.signal };
+    let r;
+    try { r = await fetch(path, opt); }
+    catch (err) {
+      const e = new Error(err.name === "AbortError" ? "Resolve isn’t responding yet." : "Can’t reach the FS Text-based Editor helper.");
+      e.status = err.name === "AbortError" ? 504 : 0;
+      throw e;
+    } finally { clearTimeout(timer); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(data.error || `Request failed (${r.status})`); e.status = r.status; throw e; }
+    return data;
+  }
+  let toastTimer;
+  // Messages: each shows as a bubble at the top for 5 seconds. Those that need something from you -
+  // ones with buttons, and errors - also wait in the bottom bar, one at a time, until dismissed
+  // (× shows the next). Confirmations are just the bubble.
+  const msgs = [];
+  function bubble(text, kind) {
+    const t = $("toast"); t.textContent = text; t.className = "toast show" + (kind ? " " + kind : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.className = "toast", 5000);
+  }
+  $("toast").onclick = () => { clearTimeout(toastTimer); $("toast").className = "toast"; };
+  function showMsg() {
+    const m = msgs[0];
+    $("msg").hidden = !m; $("keysHint").hidden = !!m; $("msgOk").hidden = !m;  // (OK: always in the same place)
+    if (!m) return;
+    $("msg").className = "msg" + (m.kind === "error" ? " error" : "");
+    $("msgText").textContent = m.text; $("msgText").title = m.text;
+    const acts = $("msgActs"); acts.textContent = "";
+    for (const [label, fn] of m.actions || []) {
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = label;
+      b.onclick = () => { dismissMsg(m); fn(); };
+      acts.appendChild(b);
+    }
+    $("msgCount").textContent = msgs.length > 1 ? `1/${msgs.length}` : "";
+  }
+  function dismissMsg(m) {
+    const i = msgs.indexOf(m || msgs[0]);
+    if (i >= 0) msgs.splice(i, 1);
+    showMsg();
+  }
+  $("msgOk").onclick = () => dismissMsg();
+  window.__fsMessages = { banner: (...a) => banner(...a), toast: (...a) => toast(...a) };  // (for checks from outside)
+  function notify(text, { actions = null, kind = "", keep = false, tag = "" } = {}) {
+    bubble(text, kind === "error" ? "" : "info");
+    if (!keep) return null;
+    const same = msgs.find(m => m.text === text);
+    if (same) return same;  // (the same message again: once is enough)
+    const m = { text, actions, kind, tag };
+    msgs.push(m); showMsg();
+    return m;
+  }
+  function toast(msg, kind) { notify(msg, { kind: kind === "info" ? "info" : "error", keep: kind !== "info" }); }
+  let jobRunning = false;  // (from the helper's state)
+  function setStatus(s) {
+    $("status").textContent = s || "";
+    $("stopBtn").hidden = !(s && (busy || jobRunning));  // Stop, while something it can stop is running
+  }
+  const fmt = (t) => {
+    t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60);
+    return (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(s).padStart(2, "0");
+  };
+
+  // ---------- render ----------
+  function render(keepScroll = true) {
+    const scroll = docEl.scrollTop;
+    $("docNotes").hidden = view !== "transcript";
+    if (view === "setup") mcTracks();  // (the camera and mic menus follow the timeline's tracks)
+    anaUpdate();
+    if (doc) renderTracks();  // (the Dialogue / Picture buttons, whichever view is open)
+    if (view !== "transcript" && view !== "setup") {  // (on Setup the transcript is kept up to date behind it)
+      if (doc) $("tlName").textContent = doc.timeline.name;
+      if (view === "timeline" && doc && MK.sig !== doc.sig) {
+        // the timeline changed (a cut here, in the transcript or in Resolve): redraw the tracks from it
+        mockLoad();
+        if (!capDirty && !editing) loadCaptions();
+      }
+      return;
+    }
+    docEl.innerHTML = ""; els = []; starts = []; nowIdx = -1; shown = null;
+    // messages about the transcript sit in a fixed area above it, staying in place while it scrolls
+    // (cleared first: with no transcript to show, the last one's messages mustn't stay)
+    const notesEl = $("docNotes"); notesEl.innerHTML = "";
+    if (!doc) return;
+    const toks = doc.tokens;
+    $("tlName").textContent = doc.timeline.name;
+    $("spkFrom").hidden = !doc.speakers_from;  // (whose words are whose: from the analysis / switched-off pieces)
+    $("spkFrom").textContent = doc.speakers_from ? "· " + tr(`speakers from ${doc.speakers_from}`) : "";
+    $("undo").disabled = !canStep(doc.can_undo); $("redo").disabled = !canStep(doc.can_redo);
+    const fillers = toks.filter(t => t.f).length;
+    $("delFillers").disabled = !fillers;
+    $("delFillers").textContent = fillers ? `Remove filler words (${fillers})` : "Remove filler words";
+    const hasWords = toks.some(t => t.k === "word");
+    $("retranscribe").hidden = !hasWords;
+
+    let seen = false; try { seen = localStorage.getItem("te-tip-2") === "1"; } catch (e) {}
+    if (keyInfo && keyInfo.available && !seen) {
+      const n = document.createElement("div"); n.className = "notice info";
+      n.innerHTML = "<button class='x' aria-label='Dismiss'>×</button><strong>Edit with your own keys in Resolve.</strong> " +
+        "Click a word to move Resolve’s playhead there, or drag across words to set In and Out on them. Resolve then comes back to the front, " +
+        "so your usual keys (razor, trim to selection, Q/W, ripple delete, paste, undo) work instantly. " +
+        "The transcript updates by itself after each edit.";
+      n.querySelector(".x").onclick = () => { try { localStorage.setItem("te-tip-2", "1"); } catch (e) {} n.remove(); };
+      notesEl.appendChild(n);
+    }
+    if (doc.locked.length && mode === "rebuild") {  // (with Resolve making the edits, it moves these itself)
+      const n = document.createElement("div"); n.className = "notice";
+      n.textContent = `Cuts can’t pass ${doc.locked.join(", ")}: titles, generators and compound clips can’t be moved from here. Put them on a track that isn’t selected above.`;
+      notesEl.appendChild(n);
+    }
+    if (doc.needs_levels && doc.needs_levels.length && !doc.missing.length) {
+      const n = document.createElement("div"); n.className = "notice";
+      n.textContent = "To tell the speakers apart, FS Text-based Editor needs to measure each mic’s levels. This is quick and doesn’t re-transcribe.";
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = "Measure levels"; b.onclick = transcribe;
+      n.appendChild(b); notesEl.appendChild(n);
+    }
+    if (silencePv && silencePv.version !== doc.version) {  // the transcript changed: the preview no longer fits
+      silencePv = null; silenceOff.clear();
+      toast("The transcript changed, so the Remove Silence preview was cleared. Press Remove Silence again.", "info");
+    }
+    // (no version check here: the plan depends on the clips, not the transcript, and Apply checks them)
+    const bleedPv = doc.analysis && doc.analysis.matches && doc.analysis.id !== anaHidden ? doc.analysis : null;
+    if (bleedPv) {
+      const n = document.createElement("div"); n.className = "notice silence";
+      const b = document.createElement("b");
+      const total = bleedPv.tracks.reduce((a, t) => a + t.count, 0);
+      b.textContent = total ? "Mute bleed:" : "Mute bleed: nothing to mute";
+      n.appendChild(b);
+      if (total) {
+        n.append(" " + bleedPv.tracks.map(t => tr(`A${t.track}: ${t.count} stretch${t.count === 1 ? "" : "es"} (${t.total} s)`)).join(", ") +
+                 `, ${bleedPv.cuts} cuts.`);
+        n.append(" It makes a new timeline with the dialogue tracks cut and the bleed switched off (not deleted, so nothing moves); your timeline isn't changed.");
+      }
+      const acts = document.createElement("span"); acts.className = "grp"; acts.style.marginLeft = "8px";
+      const ap = document.createElement("button"); ap.className = "btn primary"; ap.textContent = "Mute Bleed"; ap.disabled = !total; ap.onclick = bleedApply;
+      const cn = document.createElement("button"); cn.className = "btn"; cn.textContent = "Hide"; cn.onclick = bleedCancel;
+      acts.append(ap, cn); n.appendChild(acts);
+      notesEl.appendChild(n);
+    }
+    if (silencePv) {
+      const n = document.createElement("div"); n.className = "notice silence";
+      const inc = silencePv.pauses.filter(p => p.cuts.length && !silenceOff.has(p.id));
+      const cuts = inc.reduce((a, p) => a + p.cuts.length, 0), secs = inc.reduce((a, p) => a + p.cut, 0);
+      const len = Math.max(...doc.tokens.map(t => t.e), 0);
+      const kept = Object.entries(silencePv.kept || {}).map(([why, k]) => `${k} ${tr(why)}`).join(", ");
+      const b = document.createElement("b");
+      b.textContent = cuts ? `Remove Silence: ${cuts} cut${cuts === 1 ? "" : "s"}, ${secs.toFixed(1)} s in all` : "Remove Silence: nothing to cut";
+      n.appendChild(b);
+      if (cuts) n.append(` (the timeline goes from ${fmtTime(len)} to ${fmtTime(len - secs)}).`);
+      if (kept) n.append(` Kept: ${kept}.`);
+      if (silencePv.drift && silencePv.drift.length)
+        n.append(` ${silencePv.drift.join(", ")} ${silencePv.drift.length === 1 ? "isn't" : "aren't"} selected above but ${silencePv.drift.length === 1 ? "has" : "have"} clips where cuts go: ${silencePv.drift.length === 1 ? "it's" : "they're"} cut too if ${silencePv.drift.length === 1 ? "its" : "their"} Auto Track Selector is on in Resolve, and drift${silencePv.drift.length === 1 ? "s" : ""} out of sync if it's off.`);
+      if ((silencePv.classifier || "").startsWith("off"))
+        n.append(" The sound classifier wasn't available, so sounds were judged by their pitch alone (server.log says why).");
+      n.append(" Click a ✂ to leave that cut out; click a marker to listen. Nothing has changed yet.");
+      const acts = document.createElement("span"); acts.className = "grp"; acts.style.marginLeft = "8px";
+      const ap = document.createElement("button"); ap.className = "btn primary"; ap.textContent = "Apply"; ap.disabled = !cuts;
+      ap.onclick = silenceApply;
+      const cn = document.createElement("button"); cn.className = "btn"; cn.textContent = "Cancel"; cn.onclick = silenceCancel;
+      acts.append(ap, cn); n.appendChild(acts);
+      notesEl.appendChild(n);
+    }
+    if (doc.missed && doc.missed.length && !doc.missing.length) {
+      const n = document.createElement("div"); n.className = "notice";
+      const k = doc.missed.length, secs = Math.round(doc.missed.reduce((a, m) => a + m.t1 - m.t0, 0));
+      n.textContent = `${k} stretch${k === 1 ? "" : "es"} of speech (${secs} s in all) ${k === 1 ? "wasn't" : "weren't"} transcribed, marked in red below: ` +
+        "the mics show someone speaking, but the transcription skipped it. Transcribing just those stretches again " +
+        "usually finds the words.";
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = "Transcribe them";
+      b.onclick = async () => {
+        try { await api("/api/transcribe", { gaps: true }); setStatus("Transcribing…"); } catch (e) { toast(e.message); }
+      };
+      n.appendChild(b); notesEl.appendChild(n);
+    }
+    if (doc.caseless && doc.caseless.length && !doc.missing.length) {
+      const n = document.createElement("div"); n.className = "notice";
+      const k = doc.caseless.length;
+      n.textContent = `${k === 1 ? `“${doc.caseless[0]}”` : `${k} recordings`} came out without capital letters or punctuation: ` +
+        "a quirk of the transcription model, which this version now steers away from. Transcribing " +
+        (k === 1 ? "it" : "them") + " again fixes it (any words you corrected in " + (k === 1 ? "it" : "them") +
+        " will need correcting again).";
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = k === 1 ? "Transcribe it again" : "Transcribe them again";
+      b.onclick = async () => {
+        try { await api("/api/transcribe", { caseless: true }); setStatus("Transcribing…"); } catch (e) { toast(e.message); }
+      };
+      n.appendChild(b); notesEl.appendChild(n);
+    }
+    if (doc.needs_refine && doc.needs_refine.length && !doc.missing.length) {
+      const n = document.createElement("div"); n.className = "notice";
+      const al = doc.timing === "align" || doc.timing === "mms";
+      const which = doc.timing === "mms" ? "MMS" : "wav2vec 2.0";
+      const size = doc.timing === "mms" ? "about 0.6–1.2 GB" : "about 380 MB";
+      n.textContent = al
+        ? `Word timings can be set by ${which}, for cuts and subtitles that land on the right frame. It doesn't re-transcribe` +
+          ((window.__alignReady) ? "." : `; the model (${size}) downloads the first time.`)
+        : "Word timings can be sharpened against the audio, for cuts and subtitles that land on the right frame. It's quick and doesn't re-transcribe.";
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = al ? "Align timing" : "Sharpen timing"; b.onclick = transcribe;
+      n.appendChild(b); notesEl.appendChild(n);
+    }
+    if (doc.missing.length && toks.length) {
+      const n = document.createElement("div"); n.className = "notice";
+      n.textContent = doc.missing.length === 1
+        ? `“${doc.missing[0]}” isn’t transcribed yet.`
+        : `${doc.missing.length} clips aren’t transcribed yet.`;
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = "Transcribe"; b.onclick = transcribe;
+      n.appendChild(b); notesEl.appendChild(n);
+    }
+    if (!toks.length) {
+      empty("No dialogue clips", "Put your interview or dialogue clips on the timeline and choose their tracks above, then press Transcribe.");
+      return;
+    }
+
+    let para = null, p = null, speaker = null, span = null;
+    const multi = new Set(toks.filter(t => t.k === "word").map(t => t.tr)).size > 1;
+    const names = doc.tracks.audio_names || [];
+    const frag = document.createDocumentFragment();
+    const newPara = (t, who) => {
+      para = document.createElement("div"); para.className = "para";
+      const g = document.createElement("div"); g.className = "gutter";
+      if (multi && who) {
+        const w = document.createElement("span"); w.className = "who t" + (((who - 1) % 4) + 1);
+        w.textContent = names[who - 1] || "A" + who; w.title = `A${who}`; g.appendChild(w);
+      }
+      const ts = document.createElement("button"); ts.className = "ts";
+      const sp = { el: ts, s: null, e: null, at: t.s };
+      ts.title = "Jump here"; ts.onclick = () => { seek(sp.s ?? sp.at); handBack(); }; g.appendChild(ts);
+      span = sp;
+      ts.textContent = fmt(t.s);
+      p = document.createElement("p"); para.append(g, p); frag.appendChild(para);
+    };
+    const extend = (t) => {
+      // the paragraph's time span runs to the end of its last word
+      if (!span || t.k !== "word") return;
+      if (span.s === null) span.s = t.s;
+      span.e = t.e;
+      span.el.textContent = fmt(span.s) + "–" + fmt(span.e);
+    };
+    const cuts = new Set(doc.cuts || []);
+    toks.forEach((t, idx) => {
+      const prev = toks[idx - 1];
+      // With several speakers a paragraph is one speaker's turn, however long. With one
+      // speaker, a long pause starts a new paragraph so the text doesn't become one block.
+      const turn = t.k === "word" && speaker !== null && t.tr !== speaker;
+      const longPause = !multi && prev && prev.k === "pause" && prev.e - prev.s >= 2;
+      if (!p || turn || longPause || (t.k !== "word" && t.k !== "pause")) {
+        // a pause that leads into a new speaker belongs with them
+        let who = t.k === "word" ? t.tr : null;
+        if (who === null) { const nx = toks.slice(idx, idx + 4).find(x => x.k === "word"); who = nx ? nx.tr : speaker; }
+        newPara(t, who); speaker = who;
+      }
+      if (t.k === "word") speaker = t.tr;
+      if (cuts.has(t.id) && p.childNodes.length) {
+        const c = document.createElement("span"); c.className = "cut"; c.title = "Edit point"; c.setAttribute("aria-hidden", "true"); p.appendChild(c);
+      }
+      const s = document.createElement("span"); s.dataset.i = idx;
+      if (t.k === "word") {
+        s.className = "tk w" + (t.f ? " f" : "") + (t.p < 0.5 ? " lo" : "");
+        s.textContent = t.t; extend(t);
+        if (t.p < 0.5) s.title = "Low confidence – double-click to fix";
+      } else if (t.k === "pause") {
+        s.className = "tk pz"; s.textContent = "[…]"; s.title = `Pause ${(t.e - t.s).toFixed(1)} s`;
+        // speech Whisper skipped, in this gap: shown in red (Transcribe them, in the notice above)
+        const miss = (doc.missed || []).find(m => m.t0 < t.e && m.t1 > t.s);
+        if (miss) {
+          s.classList.add("missed"); s.textContent = `[… ${Math.round(miss.t1 - miss.t0)} s not transcribed]`;
+          s.dataset.mid = miss.id;
+          s.title = `Speech here wasn't transcribed (${(miss.t1 - miss.t0).toFixed(1)} s on ${miss.file})`;
+        }
+        // Remove Silence's preview: what would be cut here, or what's kept and why
+        const sp = silencePv && silenceMap.get(t.id);
+        if (sp && !miss) {
+          if (sp.cuts.length) {
+            s.classList.add("scut"); s.classList.toggle("off", silenceOff.has(t.id)); s.dataset.sid = t.id;
+            s.textContent = "";
+            const x = document.createElement("span"); x.className = "sx"; x.textContent = "✂";
+            x.title = "Click to leave this one out (or back in)";
+            s.append("[", x, ` ${sp.cut.toFixed(1)} s]`);
+            s.title = `Would cut ${sp.cut.toFixed(1)} s of this ${(t.e - t.s).toFixed(1)} s pause` +
+              (sp.kept.length ? `; kept: ${sp.kept.map(tr).join(", ")}` : "") + ". Click to listen from just before it.";
+          } else if (sp.kept.length) {
+            s.classList.add("skept"); s.textContent = `[kept: ${sp.kept.map(tr).join(", ")}]`;
+            s.title = `Not cut: ${sp.kept.map(tr).join(", ")}`;
+          }
+        }
+      } else {
+        s.className = "tk chip";
+        s.textContent = t.k === "silent" ? `No speech · ${t.t}` : t.k === "locked" ? `Can’t edit · ${t.t}` : `Not transcribed · ${t.t}`;
+      }
+      p.appendChild(s); p.appendChild(document.createTextNode(" "));
+      els.push(s); starts.push(t.s);
+      if (t.k !== "word" && t.k !== "pause") p = null;
+    });
+    docEl.appendChild(frag);
+    anchor = focus = -1;
+    if (keepScroll) docEl.scrollTop = scroll;
+    runSearch(false);
+  }
+  function empty(title, body) {
+    docEl.innerHTML = "";
+    $("docNotes").innerHTML = "";  // (the last transcript's messages don't apply any more)
+    const d = document.createElement("div"); d.className = "empty";
+    const s = document.createElement("strong"); s.textContent = title;
+    d.append(s, document.createTextNode(body)); docEl.appendChild(d);
+  }
+
+  // ---------- language: English / 日本語 ----------
+  // Japanese mode translates what the panel shows, sentence by sentence, from a dictionary
+  // (i18n_ja.js), as it appears - including the helper's messages - so the code that builds a
+  // message needn't change. Your content (transcript words, captions, speaker, clip and file
+  // names) is never touched. Switching reloads the panel (the transcript and edits live in the helper).
+  const LANG = (() => { try { return (localStorage.getItem("fs-lang") || localStorage.getItem("wj-lang")) === "ja" ? "ja" : "en"; }  // (wj-: the name before)
+                        catch (e) { return "en"; } })();
+  const NO_I18N = ".tk.w, .who, .cap, .lvsrc, #tlName, input, textarea, script, style, .no-i18n, #helpBody";
+  let JA = null;
+  // (straight and curly apostrophes and quotes are matched alike)
+  const normQ = (x) => x.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
+  function compileJA(dict) {
+    const exact = new Map(), pats = [];
+    const esc = (x) => x.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+    for (const [en0, ja] of Object.entries(dict)) {
+      const en = normQ(en0);
+      if (/\{\w+#?\}/.test(en)) {
+        const names = [];
+        // {name} matches anything; {name#} only a number (so "{a#} of {n#}" can't catch ordinary text)
+        const src = esc(en).replace(/\\?\{(\w+)(#?)\\?\}/g, (_, n, num) => { names.push(n); return num ? "([\\d.,]+)" : "(.+?)"; });
+        pats.push({ re: new RegExp("^" + src + "$", "s"), names, ja });
+      } else exact.set(en.replace(/\s+/g, " ").trim(), ja);
+    }
+    pats.sort((a, b) => b.re.source.length - a.re.source.length);  // the most specific pattern first
+    return { exact, pats };
+  }
+  function tr1(t) {
+    if (JA.exact.has(t)) return JA.exact.get(t);
+    for (const p of JA.pats) {
+      const m = t.match(p.re);
+      if (m) return p.ja.replace(/\{(\w+)#?\}/g, (_, n) => { const v = m[p.names.indexOf(n) + 1]; const vt = tr1(v); return vt == null ? v : vt; });
+    }
+    return null;
+  }
+  function tr(text) {
+    if (!JA || !text || !/[A-Za-z]{2}/.test(text)) return text;
+    const lead = text.match(/^\s*/)[0], trail = text.match(/\s*$/)[0];
+    const t = normQ(text.replace(/\s+/g, " ").trim());
+    let r = tr1(t);
+    if (r == null) {  // sentence by sentence (messages are often built from several)
+      const parts = t.split(/(?<=[.!?…:;)])\s+(?=[A-Z“"(0-9])/);
+      if (parts.length > 1) r = parts.map(x => { const y = tr1(x); return y == null ? x : y; })
+        .reduce((acc, x) => acc + (acc && /[A-Za-z0-9.,:;!?)]$/.test(acc) && /^[A-Za-z0-9(]/.test(x) ? " " : "") + x, "");
+    }
+    return r == null ? text : lead + r + trail;
+  }
+  const origText = new WeakMap();
+  const setting = new WeakSet();
+  function trTextNode(n) {
+    const p = n.parentElement;
+    if (!p || p.closest(NO_I18N)) return;
+    const v = n.nodeValue;
+    if (setting.has(n)) { setting.delete(n); return; }
+    const out = tr(v);
+    if (out !== v) { origText.set(n, v); setting.add(n); n.nodeValue = out; }
+  }
+  const ATTRS = ["title", "placeholder", "aria-label"];
+  function trAttrs(el) {
+    if (el.closest && el.closest("#helpBody, .no-i18n, #langBtn")) return;
+    for (const a of ATTRS) {
+      const v = el.getAttribute && el.getAttribute(a);
+      if (v && v !== el.getAttribute("data-i18n-" + a)) {
+        const out = tr(v);
+        if (out !== v) { el.setAttribute("data-i18n-" + a, out); el.setAttribute(a, out); }
+      }
+    }
+  }
+  function trTree(root) {
+    if (!JA || !root) return;
+    if (root.nodeType === 3) { trTextNode(root); return; }
+    if (root.nodeType !== 1 || root.closest(NO_I18N)) return;
+    trAttrs(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        if (n.nodeType === 1 && n.matches("input, textarea")) { trAttrs(n); return NodeFilter.FILTER_REJECT; }  // hints only
+        return n.nodeType === 1 && n.matches(NO_I18N) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      } });
+    for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? trTextNode(n) : trAttrs(n);
+  }
+  async function startJapanese() {
+    await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "/i18n_ja.js"; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
+    JA = compileJA(window.I18N_JA || {});
+    document.documentElement.lang = "ja";
+    trTree(document.body);
+    new MutationObserver((recs) => {
+      for (const r of recs) {
+        if (r.type === "characterData") trTextNode(r.target);
+        else if (r.type === "attributes") trAttrs(r.target);
+        else r.addedNodes.forEach(trTree);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    const nativeConfirm = window.confirm.bind(window);
+    window.confirm = (m) => nativeConfirm(tr(m));
+  }
+  $("langBtn").textContent = LANG === "ja" ? "English" : "日本語";
+  $("langBtn").title = LANG === "ja" ? "Switch to English" : "日本語に切り替え";
+  $("langBtn").classList.add("no-i18n");
+  $("langBtn").onclick = () => {
+    try { localStorage.setItem("fs-lang", LANG === "ja" ? "en" : "ja"); } catch (e) {}
+    location.reload();
+  };
+  if (LANG === "ja") startJapanese().catch(() => toast("Japanese couldn't be loaded."));
+
+  // ---------- Instructions ----------
+  $("helpBtn").onclick = async () => {
+    $("helpDlg").showModal();
+    try {
+      const r = await fetch(LANG === "ja" ? "/help_ja.html" : "/help_en.html", { cache: "no-store" });
+      $("helpBody").innerHTML = (await r.text()).split("__VERSION__").join(window.__build || UI_BUILD);
+      $("helpTitle").textContent = LANG === "ja" ? "使い方" : "Instructions";
+      $("helpClose").textContent = LANG === "ja" ? "閉じる" : "Close";
+      // links open in your browser, not in this window
+      $("helpBody").querySelectorAll("a[href^='http']").forEach(a => a.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (window.textEditHelper && window.textEditHelper.openLink) window.textEditHelper.openLink(a.href);
+        else window.open(a.href, "_blank", "noopener");
+      }));
+    } catch (e) { $("helpBody").textContent = "The instructions couldn't be loaded."; }
+  };
+  $("helpClose").onclick = () => $("helpDlg").close();
+
+  // ---------- selection ----------
+  const range = () => anchor < 0 ? null : [Math.min(anchor, focus), Math.max(anchor, focus)];
+  function paintSel() {
+    if (shown) for (let i = shown[0]; i <= shown[1]; i++) els[i] && els[i].classList.remove("sel");
+    shown = range();
+    if (shown) for (let i = shown[0]; i <= shown[1]; i++) els[i].classList.add("sel");
+    $("newTl").disabled = busy;  // (no words selected: it uses the clips selected on Resolve's timeline)
+  }
+  function select(a, f, scroll) {
+    anchor = a; focus = f; paintSel();
+    if (scroll && els[f]) els[f].scrollIntoView({ block: "nearest" });
+  }
+  function clearSel() { anchor = focus = -1; paintSel(); }
+  const idxOf = (el) => { const s = el && el.closest && el.closest(".tk"); return s && s.dataset.i !== undefined ? +s.dataset.i : -1; };
+
+  // ---------- Remove Silence ----------
+  let silencePv = null;              // the preview, while one is shown
+  let silenceMap = new Map();        // pause id -> its part of the preview
+  const silenceOff = new Set();      // pauses you've left out
+  async function silencePreview() {
+    if (busy || !doc) return;
+    const r = range();
+    const body = { gap: parseFloat($("silenceGap").value), breaths: $("silenceBreaths").value, version: doc.version };
+    if (r) { body.first = doc.tokens[r[0]].id; body.last = doc.tokens[r[1]].id; }
+    setStatus("Looking for silence… (the first time, the audio is analysed)");
+    try {
+      const pv = await api("/api/silence", body, 300000);
+      if (pv.version !== doc.version) await loadDoc();  // (it had to read the timeline again)
+      const keep = silencePv ? new Set(silenceOff) : new Set();
+      silencePv = pv; silenceMap = new Map(pv.pauses.map(p => [p.id, p]));
+      silenceOff.clear(); keep.forEach(id => silenceMap.has(id) && silenceOff.add(id));
+      render(true);
+    } catch (e) { toast(e.message); }
+    finally { setStatus(""); }
+  }
+  // ---------- Stop ----------
+  $("stopBtn").onclick = async () => {
+    try { await api("/api/stop", {}); setStatus("Stopping…"); } catch (e) { toast(e.message); }
+  };
+
+  // ---------- Mute bleed ----------
+  // the analysis Mute Bleed and the multi-camera editor share (kept by the helper: doc.analysis,
+  // with "matches" when the open timeline plays the same recordings at the same moments)
+  let anaHidden = 0;   // (its notice hidden in the transcript)
+  let anaSeen = 0;
+  function anaUpdate() {
+    const A = doc && doc.analysis;
+    document.querySelectorAll(".anaBtn").forEach(b => { b.textContent = A && (A.matches || A.changed) ? "Re-analyze" : "Analyze"; });
+    const total = A ? A.tracks.reduce((a, t) => a + t.count, 0) : 0;
+    $("bleedApplyBtn").disabled = !A || !total || !A.matches;
+    $("lowerBtn").disabled = !A || !A.matches;
+    $("mcBtn").disabled = !A || !A.matches;
+    const st = $("bleedState");
+    if (!A) { st.textContent = ""; $("mcState").textContent = ""; anaSeen = 0; return; }
+    st.textContent = (total
+      ? `Analyzed “${A.timeline}”: ` + A.tracks.map(t => tr(`A${t.track}: ${t.count} stretch${t.count === 1 ? "" : "es"} (${t.total} s)`)).join(", ") + `, ${A.cuts} cuts.`
+      : `Analyzed “${A.timeline}”: nothing to mute.`) +
+      (A.carried_from && A.carried_from !== A.timeline ? " " + tr(`Carried over from “${A.carried_from}” (the same recordings).`) : "") +
+      (A.changed ? " " + tr("The timeline has changed since: press Re-analyze (only what changed is redone).")
+       : A.matches ? "" : " " + tr(`This timeline isn't covered by it: press Analyze.`));
+    if (A.id !== anaSeen) { anaSeen = A.id; mcPreview(); }
+  }
+  let analyzeAfterTranscribing = false;
+  async function bleedAnalyze(e, skipTranscribe) {
+    if (busy || !doc) return;
+    // the analysis keeps the transcript as it is (Create Edit's word rules and Soften backchannels
+    // use it), so anything not transcribed yet is transcribed first, then the analysis starts
+    if (!skipTranscribe && (doc.missing || []).length) {
+      try {
+        await api("/api/transcribe", {});
+        analyzeAfterTranscribing = true;
+        jobWasRunning = true; jobRunning = true;
+        setStatus(tr("Transcribing first, then analyzing…"));
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    try {
+      await api("/api/bleed", { version: doc.version });  // (in the background: only what changed is redone)
+      anaHidden = 0;
+      jobWasRunning = true; jobRunning = true; setStatus("Analyzing…");
+    } catch (e) { toast(e.message); }
+  }
+  $("bleedAnalyze").onclick = bleedAnalyze;
+  $("mcAnalyze").onclick = bleedAnalyze;
+  function bleedCancel() { if (doc && doc.analysis) anaHidden = doc.analysis.id; render(true); }
+  async function bleedApply() {
+    if (!doc || !doc.analysis) return;
+    try { await api("/api/bleed_apply", { lower: $("bleedLower").checked }); jobWasRunning = true; setStatus("Muting bleed…"); }
+    catch (e) { toast(e.message); loadDoc(); }
+  }
+  try { $("bleedLower").checked = localStorage.getItem("fs-bleed-lower") === "1"; } catch (e) {}
+  $("bleedLower").addEventListener("change", () => { try { localStorage.setItem("fs-bleed-lower", $("bleedLower").checked ? "1" : "0"); } catch (e) {} });
+  $("lowerBtn").onclick = async () => {
+    if (!doc || !doc.analysis) return;
+    try { await api("/api/lower_backchannels", {}); jobWasRunning = true; setStatus("Turning backchannels down…"); }
+    catch (e) { toast(e.message); loadDoc(); }
+  };
+  $("bleedApplyBtn").onclick = bleedApply;
+  function silenceCancel() { silencePv = null; silenceMap = new Map(); silenceOff.clear(); render(true); }
+  async function silenceApply() {
+    if (!silencePv) return;
+    const cuts = silencePv.pauses.filter(p => !silenceOff.has(p.id)).flatMap(p => p.cuts);
+    const v = silencePv.version, secs = cuts.reduce((a, c) => a + c[1] - c[0], 0);
+    silencePv = null; silenceMap = new Map(); silenceOff.clear();
+    if (!cuts.length) { render(true); return; }
+    await applyDoc(api("/api/silence_apply", { version: v, cuts }, 300000), `Removing silence (${cuts.length} cuts)…`);
+    banner(`Removed ${secs.toFixed(1)} s of silence in ${cuts.length} cuts (one undo step). The timing has changed: ` +
+           "if this timeline has subtitles, make them again.", [["Remake subtitles", () => $("subs").click()]]);
+  }
+  $("silenceBtn").onclick = silencePreview;
+  const silenceSetting = () => {
+    api("/api/settings", { silence_gap: parseFloat($("silenceGap").value) || 0, silence_breaths: $("silenceBreaths").value }).catch(() => {});
+    if (silencePv) silencePreview();  // the preview follows the settings
+  };
+  $("silenceGap").addEventListener("change", silenceSetting);
+  $("silenceBreaths").addEventListener("change", silenceSetting);
+  const fmtTime = (t) => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60;
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+
+  function missedPrompt(chip) {
+    document.querySelectorAll(".mprompt").forEach(x => x.remove());
+    const all = doc.missed || [];
+    const m = all.find(x => x.id === +chip.dataset.mid);
+    if (!m) return;
+    // the playhead goes there, to listen; the panel keeps the front, so this prompt stays in view
+    playheadMoved(m.t0);
+    api("/api/seek", { t: m.t0, come_back: true }).catch(e => toast(e.message));
+    const box = document.createElement("div"); box.className = "mprompt";
+    const txt = document.createElement("div");
+    txt.textContent = `Speech here wasn't transcribed (${(m.t1 - m.t0).toFixed(1)} s on ${m.file}).`;
+    const acts = document.createElement("div"); acts.className = "acts";
+    const close = () => { box.remove(); document.removeEventListener("mousedown", outside, true); document.removeEventListener("keydown", esc, true); };
+    const outside = (e) => { if (!box.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const go = async (ids) => {
+      close();
+      try { await api("/api/transcribe", ids ? { gaps: true, gap_spans: ids } : { gaps: true }); setStatus("Transcribing…"); }
+      catch (e) { toast(e.message); }
+    };
+    const btn = (label, fn, primary) => { const b = document.createElement("button"); b.className = "btn" + (primary ? " primary" : "");
+      b.textContent = label; b.onclick = fn; acts.appendChild(b); };
+    btn("Transcribe this", () => go([{ key: m.key, s: m.s, e: m.e }]), true);  // (by recording and times)
+    if (all.length > 1) btn(`Transcribe all ${all.length}`, () => go(null));
+    btn("Cancel", close);
+    box.append(txt, acts);
+    document.body.appendChild(box);
+    const r = chip.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
+    box.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, r.left)) + "px";
+    box.style.top = (r.bottom + 6 + bh < window.innerHeight ? r.bottom + 6 : Math.max(8, r.top - bh - 6)) + "px";
+    setTimeout(() => { document.addEventListener("mousedown", outside, true); document.addEventListener("keydown", esc, true); }, 0);
+  }
+  docEl.addEventListener("mousedown", (e) => {
+    const sc = e.target.closest && e.target.closest(".tk.pz.scut");
+    if (sc && e.button === 0 && !editing) {
+      e.preventDefault();
+      const id = +sc.dataset.sid;
+      if (e.target.closest(".sx")) { silenceOff.has(id) ? silenceOff.delete(id) : silenceOff.add(id); render(true); }
+      else { const sp = silenceMap.get(id); if (sp && sp.cuts.length) seek(Math.max(0, sp.cuts[0][0] - 2)); }
+      return;
+    }
+    const mz = e.target.closest && e.target.closest(".tk.pz.missed");
+    if (mz && e.button === 0 && !editing) { e.preventDefault(); missedPrompt(mz); return; }
+    if (e.button !== 0 || editing) return;
+    const i = idxOf(e.target);
+    if (i < 0) { if (!e.target.closest(".ts")) clearSel(); return; }
+    e.preventDefault(); docEl.focus({ preventScroll: true });
+    // our own double-click check: Resolve may have taken the focus between the two clicks,
+    // and the second click brings the panel straight back
+    const now = performance.now();
+    if (lastDown && lastDown.i === i && now - lastDown.t < 450 && doc.tokens[i].k === "word") {
+      lastDown = null;
+      editWord(i);
+      return;
+    }
+    lastDown = { i, t: now };
+    if (e.shiftKey && anchor >= 0) { select(anchor, i); markSel(); handBack(); return; }
+    dragging = true; select(i, i); seek(doc.tokens[i].s);
+  });
+  docEl.addEventListener("mouseover", (e) => {
+    if (!dragging) return; const i = idxOf(e.target); if (i >= 0 && i !== focus) select(anchor, i);
+  });
+  function handBack() {
+    // like Alt-Tab, straight away: give Resolve the keyboard so Space, C, B, Q, W... work there
+    if ($("handback").getAttribute("aria-pressed") !== "true") return;
+    api("/api/focus", {}).catch(() => {});
+  }
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    markSel();
+    handBack();
+  });
+  docEl.addEventListener("dblclick", (e) => {
+    if (editing) return;  // already handled on the second press
+    const i = idxOf(e.target); if (i >= 0 && doc.tokens[i].k === "word") editWord(i);
+  });
+  docEl.addEventListener("scroll", () => { lastUserScroll = performance.now(); }, { passive: true });
+  docEl.addEventListener("wheel", () => { lastUserScroll = performance.now(); }, { passive: true });
+
+  function markSel() {
+    const r = range();
+    if (!r || r[0] === r[1] || $("inout").getAttribute("aria-pressed") !== "true") return;
+    const span = { s: doc.tokens[r[0]].s, e: doc.tokens[r[1]].e };
+    api("/api/inout", span).then(res => {
+      if (!res.ok) toast("This version of Resolve doesn’t let plugins set In/Out (needs Resolve 19.1 or later).", "info");
+    }).catch(err => toast(err.message));
+  }
+
+  // ---------- editing ----------
+  async function applyDoc(promise, label) {
+    if (busy) return;
+    busy = true; docEl.classList.add("busy"); $("progress").classList.add("busy"); setStatus(label || "Updating timeline…");
+    try { doc = await promise; render(true); setStatus(""); }
+    catch (e) {
+      toast(e.message); setStatus("");
+      if (e.status === 409) await loadDoc();
+    } finally {
+      busy = false; docEl.classList.remove("busy"); $("progress").classList.remove("busy");
+    }
+  }
+  function deleteIds(ids, label) {
+    if (!ids.length || !doc) return;
+    const locked = mode === "rebuild" && ids.some(i => doc.tokens[i].k === "locked");
+    if (locked) { toast("That selection includes a title or generator, which can’t be cut from here."); return; }
+    applyDoc(api("/api/delete", { version: doc.version, ids: ids.map(i => doc.tokens[i].id) }), label);
+  }
+  function deleteSelection() {
+    const r = range(); if (!r) return;
+    const ids = []; for (let i = r[0]; i <= r[1]; i++) ids.push(i);
+    deleteIds(ids);
+  }
+  // The server undoes a whole text cut if that was the last thing done, otherwise it
+  // passes the undo to Resolve (razor, paste, anything done in Resolve itself).
+  const undo = () => doc && canStep(doc.can_undo) && applyDoc(api("/api/undo", {}), "Undoing…");
+  const redo = () => doc && canStep(doc.can_redo) && applyDoc(api("/api/redo", {}), "Redoing…");
+  $("undo").onclick = undo; $("redo").onclick = redo;
+  $("delFillers").onclick = () => {
+    const ids = doc.tokens.map((t, i) => t.f ? i : -1).filter(i => i >= 0);
+    deleteIds(ids, `Removing ${ids.length} filler words…`);
+  };
+  $("newTl").onclick = async () => {
+    if (!doc) return;
+    const r = range();
+    if (!r) { timelineFromSelection(true); return; }  // no words selected: Resolve's selected clips
+    const vertical = $("convVertical").checked;
+    await applyDoc(api("/api/newtimeline", { first: doc.tokens[r[0]].id, last: doc.tokens[r[1]].id, version: doc.version, vertical }),
+                   "Making the new timeline…");
+    if (doc && doc.made) {
+      const skipped = doc.made.skipped.length
+        ? ` ${doc.made.skipped.join(", ")} couldn’t be copied (titles, generators and compound clips can’t be copied by script).` : "";
+      const vert = doc.made.vertical
+        ? (doc.made.vertical_ok ? " It’s vertical (1080 × 1920)." : " Resolve didn’t accept the vertical resolution; set it in Timeline Settings.")
+        : "";
+      toast(`Made “${doc.made.name}” and switched to it.${vert}${skipped}`, skipped || doc.made.vertical_ok === false ? "" : "info");
+    }
+  };
+  // a notice above the transcript that stays until dismissed (renders don't clear it)
+  // a result: kept in the bottom bar if it offers something to do, otherwise just the bubble
+  function banner(msg, actions, tag) {
+    return notify(msg, { actions, kind: "info", keep: !!(actions && actions.length), tag });
+  }
+  $("subs").onclick = () => makeSubtitles();
+  async function makeSubtitles() {
+    if (!doc || busy) return;
+    busy = true; setStatus("Making subtitles…");
+    try {
+      const format = $("subFormat").value;
+      const chars = Math.max(4, Math.min(80, parseInt($("subChars").value, 10) || 16));
+      const lines = format === "custom" ? parseInt($("subLines").value, 10) : (format === "2x42" ? 2 : 1);
+      const r = await api("/api/subtitles", { version: doc.version, format, chars, lines });
+      const per = format === "custom" ? chars : parseInt(format.slice(2), 10);
+      const kind = lines === 2 ? `up to 2 lines of ${per} characters` : `1 line, up to ${per} characters`;
+      const show = [["Show file", () => api("/api/reveal", { path: r.path }).catch(e => toast(e.message))]];
+      if (r.placed) {
+        banner(`Added ${r.cues} subtitles to Subtitle 1 (${kind}), with no gaps between them. To style them: ` +
+               `select the subtitle track, then in the Inspector's Track tab tick Use Track Style and choose your preset.`, show);
+      } else {
+        banner(`Made ${r.cues} subtitles (${kind}) and saved them as an .srt file. ${r.reason || ""} ` +
+               `To add them: in Resolve, File > Import > Subtitle…, choose the file, then drag it from the ` +
+               `Media Pool onto the timeline's start. Then style them from the Inspector's Track tab (Use Track Style).`, show);
+      }
+    } catch (e) {
+      if (e.status === 409) { await loadDoc(); toast("The transcript changed; press Subtitles again."); }
+      else toast(e.message);
+    } finally { busy = false; setStatus(""); }
+  }
+  const showChars = () => { $("subCustom").hidden = $("subFormat").value !== "custom"; };
+  try {
+    const f = localStorage.getItem("te-sub-format2"); if (f && $("subFormat").querySelector(`option[value="${f}"]`)) $("subFormat").value = f;
+    const c = localStorage.getItem("te-sub-chars"); if (c) $("subChars").value = c;
+    const l = localStorage.getItem("te-sub-lines"); if (l) $("subLines").value = l;
+  } catch (e) {}
+  showChars();
+  $("subFormat").onchange = () => {
+    showChars();
+    try { localStorage.setItem("te-sub-format2", $("subFormat").value); } catch (e) {}
+    if ($("subFormat").value === "custom") $("subChars").focus();
+  };
+  $("subChars").onchange = () => { try { localStorage.setItem("te-sub-chars", $("subChars").value); } catch (e) {} };
+  $("subLines").onchange = () => { try { localStorage.setItem("te-sub-lines", $("subLines").value); } catch (e) {} };
+  // ---------- timeline view: captions | preview over a timeline, laid out like Premiere ----------
+  // Resolve does the playing; the panel follows its playhead. Light on purpose: the tracks are drawn
+  // only when the view changes (zoom, scroll, paging along during playback, edits); in between,
+  // only the playhead line moves, about 15 times a second.
+  const MK = { lay: null, loop: 0, ro: null, headX: -1, headCap: -2 };
+  const LV = { stream: null, source: null, crop: null, vw: 0, vh: 0 };
+  const TL = { pps: 20, view0: 0, userScrollAt: 0, scrubbing: false, lastSeek: 0, rows: [] };
+  const TLH = { ruler: 24, sub: 30, video: 30, audioMin: 34, audioMax: 90, head: 64 };
+  function mkNow() { const t = predict(); return t == null ? 0 : t; }
+  // one play/stop at a time: a second press while the first is still being delivered would undo it
+  let playing_req = false;
+  // With "Back to Resolve" on (as in the Transcript view), the panel hands you to Resolve: a press
+  // here is passed on once and leaves you there, where Space is Resolve's own and instant. Only what
+  // needs the panel's keyboard afterwards (stopping so you can type a caption) comes back.
+  const stayInResolve = () => $("handback").getAttribute("aria-pressed") === "true" && !$("handback").hidden;
+  const resolvePlay = (want) => {
+    if (playing_req) return Promise.resolve();
+    playing_req = true;
+    // the panel reacts the moment you press, not when Resolve has confirmed it: stop freezes the
+    // highlight now; play starts it about when Resolve will (the keys take a moment to get there)
+    const target = want || (ph.rate ? "stop" : "play");
+    if (target === "stop" && ph.rate) {
+      ph.t = predict(); ph.at = performance.now(); ph.rate = 0;
+      pressed.until = performance.now() + 500; pressed.playing = false;
+    } else if (target === "play" && !ph.rate && ph.t != null) {
+      ph.at = performance.now() + 150; ph.rate = 1;
+      pressed.until = performance.now() + 800; pressed.playing = true;
+    }
+    const come_back = want === "stop" || !stayInResolve();
+    return api("/api/play", { want, come_back }, 6000)
+      .catch(e => toast(e.message)).finally(() => { playing_req = false; });
+  };
+  const pvWanted = () => { try { return localStorage.getItem("te-preview") !== "0"; } catch (e) { return true; } };
+
+  async function mockEnter() {
+    docEl.innerHTML = `
+      <div class="tlv">
+        <div class="tlv-list" id="tlList"></div>
+        <div class="tlv-right">
+          <div class="tlv-top">
+            <div class="tlv-pvbox" id="pvBox">
+              <div class="pv" id="pv"><video id="lvVideo" autoplay muted playsinline></video><div class="pvcap" id="pvCap"></div>
+                <div class="pvnote" id="pvNote"></div></div>
+            </div>
+            <div class="transport">
+              <button class="btn" id="mkPlay" title="Play / stop Resolve (Space)">▶ Play</button>
+              <span class="time" id="mkTime">0:00.0</span>
+              <label class="check" title="Show Resolve's picture here"><input type="checkbox" id="pvOn"> Preview</label>
+              <span id="pvCtl"><button class="btn" id="lvSource" title="Resolve's window, or a monitor with Video Clean Feed">Source…</button>
+                <button class="btn" id="lvMark" title="Drag a box around Resolve's viewer">Mark viewer</button></span>
+            </div>
+          </div>
+          <div class="tlv-tl">
+            <div class="tl-bar">
+              <span class="time" id="tlTc"></span>
+              <label title="Zoom (Alt+scroll or Ctrl+scroll, or - and =)">Zoom <input type="range" id="tlZoom" min="0" max="1000" value="300"></label>
+              <button class="btn" id="tlFit" title="Show the whole timeline (\\)">Fit</button>
+            </div>
+            <div class="tl-wrap" id="tlWrap"><canvas id="tlBase"></canvas><canvas id="tlHead"></canvas></div>
+          </div>
+        </div>
+      </div>`;
+    $("mkPlay").onclick = () => resolvePlay();
+    $("lvSource").onclick = lvChoose;
+    $("lvMark").onclick = lvMark;
+    $("pvOn").checked = pvWanted();
+    $("pvOn").onchange = () => { try { localStorage.setItem("te-preview", $("pvOn").checked ? "1" : "0"); } catch (e) {} pvShow(); };
+    $("tlZoom").oninput = (e) => tlSetZoom(tlZoomFromSlider(+e.target.value), null);
+    $("tlFit").onclick = () => tlFit();
+    const wrap = $("tlWrap");
+    wrap.addEventListener("mousedown", tlMouseDown);
+    wrap.addEventListener("mousemove", tlHover);
+    wrap.addEventListener("wheel", tlWheel, { passive: false });
+    MK.ro = new ResizeObserver(() => { tlDraw(); lvLayout(); });
+    MK.ro.observe(wrap); MK.ro.observe($("pvBox"));
+    if (caps && capDirty) renderCaptions(); else await loadCaptions();
+    pvShow();
+    await mockLoad();
+    tlFit();
+    cancelAnimationFrame(MK.loop);
+    const loop = () => { mkTick(); MK.loop = requestAnimationFrame(loop); };
+    MK.loop = requestAnimationFrame(loop);
+  }
+  function mockLeave() {
+    cancelAnimationFrame(MK.loop);
+    if (MK.ro) MK.ro.disconnect();
+    lvStop();
+    docEl.classList.remove("mockview");
+  }
+  function pvShow() {
+    const on = $("pvOn") && $("pvOn").checked;
+    if ($("pv")) $("pv").hidden = !on;
+    if ($("pvCtl")) $("pvCtl").hidden = !on;
+    if (on && !LV.stream) lvStart(); else if (!on) lvStop();
+  }
+  async function mockLoad() {
+    try {
+      const want = doc && doc.sig;
+      MK.lay = await api("/api/mock", undefined, 20000);
+      MK.sig = want;
+      // places a dragged selection snaps to: every cut and every caption edge
+      const pts = new Set();
+      for (const tr of MK.lay.tracks) for (const it of tr.items) { pts.add(it.a); pts.add(it.b); }
+      for (const c of (caps && caps.cues) || []) { pts.add(c.s); pts.add(c.e); }
+      TL.snaps = [...pts].sort((x, y) => x - y);
+      tlDraw();
+    }
+    catch (e) { /* the timeline is a nicety: the captions still work */ }
+  }
+  // the caption list calls this when captions change
+  function miniDraw() { tlDraw(); }
+
+  // ----- detailed waveforms: fetched in pieces for what's on screen, at the detail the zoom needs -----
+  const WAVE_HOP = 0.005, WAVE_CHUNK = 2048;
+  // drawn on a straight volume scale, as Resolve draws them: speech stands out and the room tone and
+  // the other mic's faint bleed stay near the line (on a decibel scale they filled half the track)
+  const WAVE_GAIN = 1.6;
+  const linFromDb = (db) => Math.min(1, Math.pow(10, db / 20) * WAVE_GAIN);
+  const WAVE_LIN = Float32Array.from({ length: 256 }, (_, b) => linFromDb(b / 255 * 60 - 60));
+  const WAVE = { got: new Map(), asked: new Set(), redraw: false };
+  function waveLevel() {  // the coarsest level that still has at least one value per pixel
+    const spp = 1 / TL.pps; let lvl = 0;
+    while (lvl < 8 && WAVE_HOP * Math.pow(4, lvl + 1) <= spp) lvl++;
+    return lvl;
+  }
+  function waveChunk(key, lvl, i) {
+    const id = `${key}|${lvl}|${i}`, c = WAVE.got.get(id);
+    if (c !== undefined) return c;            // the values, or null for a clip with no detailed waveform
+    if (!WAVE.asked.has(id)) {
+      WAVE.asked.add(id);
+      fetch(`/api/wave?k=${key}&level=${lvl}&i=${i}`, { headers: { "X-TextEdit": "1" } })
+        .then(r => r.json()).then(j => {
+          if (j.pending) { setTimeout(() => { WAVE.asked.delete(id); waveRedraw(); }, 1500); return; }  // still being built
+          WAVE.got.set(id, j.peaks ? Uint8Array.from(j.peaks) : null);
+          if (WAVE.got.size > 600) WAVE.got.delete(WAVE.got.keys().next().value);
+          WAVE.asked.delete(id);
+          waveRedraw();
+        }).catch(() => { setTimeout(() => WAVE.asked.delete(id), 3000); });
+    }
+    return undefined;
+  }
+  function waveRedraw() {  // pieces arrive one by one: redraw at most once a frame
+    if (WAVE.redraw) return;
+    WAVE.redraw = true;
+    requestAnimationFrame(() => { WAVE.redraw = false; if (view === "timeline") tlDraw(); });
+  }
+
+  // ----- the timeline -----
+  const tlW = () => { const w = $("tlWrap"); return w ? w.clientWidth - TLH.head : 0; };
+  const tlX = (t) => TLH.head + (t - TL.view0) * TL.pps;
+  const tlT = (x) => TL.view0 + (x - TLH.head) / TL.pps;
+  const tlDur = () => Math.max(1, MK.lay ? MK.lay.duration : 1);
+  // zoom slider: 0 = whole timeline, 1000 = about 4 frames a second wide on screen
+  function tlZoomRange() { const fit = Math.max(1, tlW()) / tlDur(); return [fit, Math.max(fit * 1.01, 400)]; }
+  function tlZoomFromSlider(v) { const [lo, hi] = tlZoomRange(); return lo * Math.pow(hi / lo, v / 1000); }
+  function tlSliderFromZoom(p) { const [lo, hi] = tlZoomRange(); return Math.round(1000 * Math.log(p / lo) / Math.log(hi / lo)); }
+  function tlSetZoom(pps, anchorX) {
+    const [lo, hi] = tlZoomRange();
+    const ax = anchorX == null ? (tlX(mkNow()) >= TLH.head && tlX(mkNow()) <= TLH.head + tlW() ? tlX(mkNow()) : TLH.head + tlW() / 2) : anchorX;
+    const at = tlT(ax);
+    TL.pps = Math.max(lo, Math.min(hi, pps));
+    TL.view0 = Math.max(0, Math.min(at - (ax - TLH.head) / TL.pps, Math.max(0, tlDur() - tlW() / TL.pps)));
+    if ($("tlZoom")) $("tlZoom").value = tlSliderFromZoom(TL.pps);
+    tlDraw();
+  }
+  function tlFit() { TL.view0 = 0; TL.pps = tlZoomRange()[0]; if ($("tlZoom")) $("tlZoom").value = 0; tlDraw(); }
+  function tlRows(H) {
+    const rows = [{ sub: true, h: TLH.sub }];
+    if (!MK.lay) return rows;
+    const vids = MK.lay.tracks.filter(t => t.kind === "video" && t.items.length);
+    const auds = MK.lay.tracks.filter(t => t.kind === "audio" && t.items.length);
+    for (const tr of vids) rows.push({ tr, h: TLH.video });
+    const fixed = TLH.ruler + rows.reduce((a, r) => a + r.h, 0) + 4;
+    const ah = auds.length ? Math.max(TLH.audioMin, Math.min(TLH.audioMax, (H - fixed) / auds.length)) : 0;
+    for (const tr of auds) rows.push({ tr, h: ah });
+    let y = TLH.ruler + 2; for (const r of rows) { r.y = y; y += r.h; }
+    return rows;
+  }
+  function tlCanvas(id) {
+    const cv = $(id), wrap = $("tlWrap"); if (!cv || !wrap) return null;
+    const dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { g, W, H };
+  }
+  function tlTc(t) {  // timecode like Resolve and Premiere: hh:mm:ss:ff
+    const fps = MK.lay ? Math.round(MK.lay.fps) : 24, f = Math.round(t * (MK.lay ? MK.lay.fps : 24));
+    const ff = f % fps, s2 = Math.floor(f / fps), p2 = (n) => String(n).padStart(2, "0");
+    return `${p2(Math.floor(s2 / 3600))}:${p2(Math.floor(s2 / 60) % 60)}:${p2(s2 % 60)}:${p2(ff)}`;
+  }
+  function tlDraw() {
+    const c = tlCanvas("tlBase"); if (!c || !MK.lay) return;
+    const { g, W, H } = c, css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
+    TL.rows = tlRows(H);
+    g.fillStyle = col("--panel"); g.fillRect(0, 0, W, H);
+    // ruler
+    g.fillStyle = col("--raise"); g.fillRect(TLH.head, 0, W - TLH.head, TLH.ruler);
+    const steps = [1 / 24, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+    const step = steps.find(st => st * TL.pps >= 90) || 900;
+    g.font = "10.5px system-ui, sans-serif"; g.textBaseline = "middle";
+    for (let t = Math.floor(TL.view0 / step) * step; tlX(t) < W; t += step) {
+      const x = tlX(t); if (x < TLH.head) continue;
+      g.fillStyle = col("--dim"); g.fillRect(x, TLH.ruler - 8, 1, 8); g.fillText(tlTc(t), x + 3, TLH.ruler / 2 - 1);
+      for (let q = 1; q < 4; q++) { const xq = tlX(t + step * q / 4); g.fillRect(xq, TLH.ruler - 4, 1, 4); }
+    }
+    const cues = (caps && caps.cues) || [];
+    for (const r of TL.rows) {
+      g.fillStyle = col("--bg"); g.fillRect(TLH.head, r.y, W - TLH.head, r.h - 1);
+      g.save(); g.beginPath(); g.rect(TLH.head, r.y, W - TLH.head, r.h); g.clip();
+      if (r.sub) {
+        cues.forEach((cu, i) => {
+          const x0 = tlX(cu.s), x1 = tlX(cu.e); if (x1 < TLH.head || x0 > W) return;
+          g.fillStyle = i % 2 ? "#9a4b12" : "#b05a18"; g.fillRect(x0, r.y + 3, Math.max(1, x1 - x0 - 1), r.h - 6);
+          if (cu.edited) { g.fillStyle = "#ffd27a"; g.fillRect(x0, r.y + 3, Math.max(1, x1 - x0 - 1), 3); }
+          if (x1 - x0 > 16) { g.fillStyle = "#fff"; g.font = "11.5px system-ui, sans-serif";
+            g.save(); g.beginPath(); g.rect(x0 + 2, r.y, x1 - x0 - 4, r.h); g.clip();
+            g.fillText(cu.text.replace(/\n/g, " / "), x0 + 4, r.y + r.h / 2); g.restore(); }
+        });
+      } else {
+        for (const it of r.tr.items) {
+          const x0 = tlX(it.a), x1 = tlX(it.b); if (x1 < TLH.head || x0 > W) continue;
+          const vid = r.tr.kind === "video";
+          g.fillStyle = vid ? (it.on === false ? "#3a3a3a" : "#3b5f86") : "#4f6b2a";
+          g.fillRect(x0, r.y + 2, Math.max(1, x1 - x0 - 1), r.h - 4);
+          // every cut shows, however far out you zoom: a light edge where each clip starts
+          g.fillStyle = vid ? "#9cc3ea" : "#d9eba6";
+          g.fillRect(x0, r.y + 2, 1, r.h - 4);
+          if (!vid && (it.lv || it.key)) {
+            // waveform: the detailed peaks (every 5 ms, at the detail this zoom needs) where they've
+            // arrived; the coarser levels measured at transcription anywhere they haven't yet
+            g.fillStyle = "#c9de8f"; const mid = r.y + r.h / 2, amp = (r.h - 8) / 2;
+            const lvl = waveLevel(), hop = WAVE_HOP * Math.pow(4, lvl);
+            for (let x = Math.max(TLH.head, Math.floor(x0)); x < Math.min(W, x1); x++) {
+              const ta = tlT(x) - it.a, tb = tlT(x + 1) - it.a;
+              let v = null;
+              if (it.key) {
+                const q0 = Math.max(0, Math.floor((it.ss + ta) / hop)), q1 = Math.max(q0, Math.ceil((it.ss + tb) / hop) - 1);
+                let best = -1;
+                for (let q = q0; q <= q1; q++) {
+                  const c = waveChunk(it.key, lvl, Math.floor(q / WAVE_CHUNK));
+                  if (!c) { best = -1; break; }
+                  const k = q % WAVE_CHUNK;
+                  if (k < c.length && c[k] > best) best = c[k];
+                }
+                if (best >= 0) v = WAVE_LIN[best];
+              }
+              if (v == null && it.lv) {
+                let db = -100;
+                for (let q = Math.max(0, Math.floor(ta / it.hop)); q <= Math.min(it.lv.length - 1, Math.floor(tb / it.hop)); q++) db = Math.max(db, it.lv[q]);
+                v = db <= -100 ? 0 : linFromDb(db + 3);  // an average, a little under the peaks: lift it slightly
+              }
+              const hpx = (v || 0) * amp;
+              if (hpx > 0.4) g.fillRect(x, mid - hpx, 1, hpx * 2);
+            }
+          }
+          if (x1 - x0 > 40) { g.fillStyle = "rgba(255,255,255,.85)"; g.font = "11px system-ui, sans-serif";
+            g.save(); g.beginPath(); g.rect(x0 + 2, r.y, x1 - x0 - 4, r.h); g.clip(); g.fillText(it.name, x0 + 4, r.y + 10); g.restore(); }
+        }
+      }
+      g.restore();
+      // track header
+      g.fillStyle = col("--raise"); g.fillRect(0, r.y, TLH.head - 1, r.h - 1);
+      g.fillStyle = col("--text"); g.font = "600 11px system-ui, sans-serif";
+      const nm = r.sub ? "C1" : `${r.tr.kind === "video" ? "V" : "A"}${r.tr.n}`;
+      g.fillText(nm, 8, r.y + r.h / 2);
+      if (!r.sub && r.tr.name && !/^(Audio|Video) \d+$/.test(r.tr.name) && r.h >= 30) {
+        g.fillStyle = col("--dim"); g.font = "10.5px system-ui, sans-serif";
+        g.fillText(r.tr.name.length > 8 ? r.tr.name.slice(0, 7) + "…" : r.tr.name, 8, r.y + r.h / 2 + 13);
+      }
+    }
+    g.fillStyle = col("--raise"); g.fillRect(0, 0, TLH.head - 1, TLH.ruler);
+    MK.headX = -1; MK.headCap = -2;
+    tlHead();
+  }
+  function tlHead() {
+    const c = tlCanvas("tlHead"); if (!c || !MK.lay) return;
+    const { g, W, H } = c, t = mkNow(), x = Math.round(tlX(t));
+    if (x === MK.headX && capNow === MK.headCap) return;  // nothing visible changed
+    MK.headX = x; MK.headCap = capNow;
+    g.clearRect(0, 0, W, H);
+    if (TL.sel) {  // the range dragged out for cutting
+      const a = Math.max(TLH.head, tlX(TL.sel.a)), b2 = Math.min(W, tlX(TL.sel.b));
+      if (b2 > a) {
+        g.fillStyle = "rgba(255,255,255,.16)"; g.fillRect(a, TLH.ruler, b2 - a, H - TLH.ruler);
+        g.fillStyle = "rgba(255,255,255,.5)"; g.fillRect(a, 0, b2 - a, 3);
+        g.fillStyle = "#fff"; g.fillRect(a, 0, 1, H); g.fillRect(b2 - 1, 0, 1, H);
+      }
+    }
+    const sub = TL.rows.find(r => r.sub), cu = caps && caps.cues && caps.cues[capNow];
+    if (cu && sub) { g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+      g.strokeRect(Math.max(TLH.head, tlX(cu.s)) + 0.5, sub.y + 2.5, Math.max(2, tlX(cu.e) - Math.max(TLH.head, tlX(cu.s)) - 1), sub.h - 5); }
+    if (x >= TLH.head && x <= W) { g.fillStyle = "#e1005f"; g.fillRect(x - 0.5, 0, 1.5, H);
+      g.beginPath(); g.moveTo(x - 6, 0); g.lineTo(x + 6, 0); g.lineTo(x, 8); g.closePath(); g.fill(); }
+  }
+  function tlSnap(t, x) {  // to a cut, a caption edge or the playhead if within a few pixels; else to a frame
+    let best = null;
+    for (const p of (TL.snaps || []).concat([mkNow()])) {
+      const d = Math.abs(tlX(p) - x);
+      if (d <= 6 && (best == null || d < best[0])) best = [d, p];
+    }
+    if (best) return best[1];
+    const fps = MK.lay ? MK.lay.fps : 24;
+    return Math.round(t * fps) / fps;
+  }
+  // Which caption edge is under x (within a few pixels) on the caption row: {left, right} are the
+  // captions ending and starting there (either can be -1). Touching captions share the edge.
+  function tlEdgeAt(x, y) {
+    const sub = TL.rows.find(q => q.sub), cues = caps && caps.cues;
+    if (!sub || !cues || y < sub.y || y >= sub.y + sub.h || x < TLH.head) return null;
+    const f = capFrame();
+    let best = null;
+    cues.forEach((c, i) => {
+      for (const [t, end] of [[c.s, false], [c.e, true]]) {
+        const d = Math.abs(tlX(t) - x);
+        if (d <= 5 && (!best || d < best.d)) best = { d, t, left: end ? i : -1, right: end ? -1 : i };
+      }
+    });
+    if (!best) return null;
+    if (best.left >= 0 && cues[best.left + 1] && Math.abs(cues[best.left + 1].s - best.t) < f * 0.6) best.right = best.left + 1;
+    if (best.right >= 0 && best.left < 0 && cues[best.right - 1] && Math.abs(cues[best.right - 1].e - best.t) < f * 0.6) best.left = best.right - 1;
+    return best;
+  }
+  function tlEdgeSnap(t, x) {  // to a word's start, a cut or the playhead if within a few pixels; else to a frame
+    let best = null;
+    const near = (p) => { const d = Math.abs(tlX(p) - x); if (d <= 6 && (best == null || d < best[0])) best = [d, p]; };
+    const ws = (MK.lay && MK.lay.word_starts) || [];
+    let lo = 0, hi = ws.length;                     // the words around t (binary search: there can be thousands)
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ws[m] < t) lo = m + 1; else hi = m; }
+    for (const k of [lo - 1, lo, lo + 1]) if (ws[k] != null) near(ws[k]);
+    for (const tr of (MK.lay ? MK.lay.tracks : [])) for (const it of tr.items) { near(it.a); near(it.b); }
+    near(mkNow());
+    const f = capFrame();
+    return Math.round((best ? best[1] : t) / f) * f;
+  }
+  function tlDragEdge(edge, r) {
+    const cues = caps.cues, f = capFrame();
+    const L = edge.left >= 0 ? cues[edge.left] : null, R = edge.right >= 0 ? cues[edge.right] : null;
+    // how far the edge can go: each caption keeps at least two frames, and can't cross its other neighbour
+    const lo = L ? L.s + 2 * f : (cues[edge.right - 1] ? cues[edge.right - 1].e : 0);
+    const hi = R ? R.e - 2 * f : (cues[edge.left + 1] ? cues[edge.left + 1].s : tlDur());
+    const was = { l: L && L.e, r: R && R.s };
+    let moved = false;
+    const move = (ev) => {
+      const x = Math.max(TLH.head, ev.clientX - r.left);
+      const t = Math.max(lo, Math.min(hi, tlEdgeSnap(tlT(x), x)));
+      if (L) L.e = t;
+      if (R) R.s = t;
+      moved = moved || Math.abs(t - edge.t) > f / 2;
+      tlDraw();
+      setStatus(`Caption edge at ${tlTc(t)}`);
+      const now = performance.now();   // Resolve's viewer follows, so you see the frame you're putting it on
+      if (now - TL.lastSeek > 100) { TL.lastSeek = now; seek(Math.max(0, t)); }
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      setStatus("");
+      const changed = (L && Math.abs(L.e - was.l) > 1e-6) || (R && Math.abs(R.s - was.r) > 1e-6);
+      if (moved && changed) {
+        if (L) L.edited = true;
+        if (R) R.edited = true;
+        seek(Math.max(0, L ? L.e : R.s));
+        capChanged();
+      } else { if (L) L.e = was.l; if (R) R.s = was.r; tlDraw(); }
+      handBack();
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  }
+  function tlHover(e) {
+    const r = $("tlWrap").getBoundingClientRect();
+    $("tlWrap").style.cursor = tlEdgeAt(e.clientX - r.left, e.clientY - r.top) ? "ew-resize" : "default";
+  }
+  function tlMouseDown(e) {
+    const r = $("tlWrap").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < TLH.head) return;
+    const edge = tlEdgeAt(x, y);
+    if (edge) { e.preventDefault(); tlDragEdge(edge, r); return; }   // a caption edge: drag to retime
+    const t = tlT(x);
+    if (y < TLH.ruler) {  // the ruler: click to move the playhead, drag to scrub
+      TL.sel = null; MK.headX = -1;
+      TL.scrubbing = true;
+      // Resolve playing: it's stopped once, the playhead moves freely while dragging, and it plays on
+      // from wherever you let go (each move during playback would otherwise be a stop, move and play)
+      const wasPlaying = !!ph.rate;
+      let ready = !wasPlaying;
+      let lastT = Math.max(0, t);
+      if (wasPlaying) resolvePlay("stop").then(() => { ready = true; seek(lastT); });
+      else seek(lastT);
+      const move = (ev) => {
+        lastT = Math.max(0, tlT(ev.clientX - r.left));
+        const now = performance.now(); if (!ready || now - TL.lastSeek < 100) return; TL.lastSeek = now;
+        seek(lastT);
+      };
+      const up = async () => {
+        TL.scrubbing = false; window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+        if (wasPlaying) {
+          while (!ready) await new Promise(ok => setTimeout(ok, 30));
+          await api("/api/seek", { t: lastT, come_back: true }).catch(() => {});
+          resolvePlay("play");
+        } else handBack();
+      };
+      window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+      return;
+    }
+    // the tracks: a click moves the playhead (or opens the caption clicked); a drag selects a range to cut
+    e.preventDefault();
+    const t0 = tlSnap(t, x);
+    let dragged = false;
+    const move = (ev) => {
+      const x2 = Math.max(TLH.head, ev.clientX - r.left);
+      if (!dragged && Math.abs(x2 - x) < 5) return;
+      dragged = true;
+      const t1 = Math.max(0, Math.min(tlDur(), tlSnap(tlT(x2), x2)));
+      TL.sel = { a: Math.min(t0, t1), b: Math.max(t0, t1) };
+      MK.headX = -1; tlHead();
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      if (dragged && TL.sel && TL.sel.b - TL.sel.a > 0.02) {
+        // Resolve's In and Out follow, as with a selection in the transcript
+        api("/api/inout", { s: TL.sel.a, e: TL.sel.b }).catch(() => {}).then(handBack);
+        setStatus(`${fmtTenths(TL.sel.a)}–${fmtTenths(TL.sel.b)} selected · ` + (stayInResolve()
+          ? "In and Out are set in Resolve: use your own keys there"
+          : "Delete cuts it out · Esc clears"));
+        return;
+      }
+      TL.sel = null; MK.headX = -1; setStatus("");
+      const sub = TL.rows.find(q => q.sub);
+      if (sub && y >= sub.y && y < sub.y + sub.h && caps && caps.cues) {
+        const i = caps.cues.findIndex(c => c.s <= t && t < c.e);
+        if (i >= 0) { editCaption(i); return; }
+      }
+      seek(Math.max(0, t)); handBack();
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  }
+  // cuts from the timeline go the same way as cuts from the transcript: Resolve makes them, on all tracks
+  function tlCanEdit() {
+    if (busy) return false;
+    if (capDirty) {
+      toast("You have caption changes that aren't in Resolve yet. Press Update Resolve (or Discard changes) first: a cut moves the captions.");
+      return false;
+    }
+    return true;
+  }
+  async function tlCut() {
+    if (!TL.sel || !tlCanEdit()) return;
+    const { a, b } = TL.sel;
+    if (ph.rate) await resolvePlay("stop");
+    TL.sel = null; MK.headX = -1; setStatus("");
+    await applyDoc(api("/api/delete_range", { s: a, e: b }), "Cutting…");
+  }
+  async function tlTrim(side) {
+    if (!tlCanEdit()) return;
+    if (ph.rate) await resolvePlay("stop");
+    await applyDoc(api("/api/trim", { side }), side === "q" ? "Trimming to the previous cut…" : "Trimming to the next cut…");
+  }
+  function tlWheel(e) {
+    e.preventDefault();
+    const r = $("tlWrap").getBoundingClientRect();
+    // Ctrl+scroll, or Alt+scroll as in Resolve's own timeline (with Alt, some mice report the scroll sideways)
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      const dz = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      tlSetZoom(TL.pps * (dz > 0 ? 0.85 : 1.18), e.clientX - r.left); return;
+    }
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / TL.pps;
+    TL.view0 = Math.max(0, Math.min(TL.view0 + d, Math.max(0, tlDur() - tlW() / TL.pps)));
+    TL.userScrollAt = performance.now();
+    tlDraw();
+  }
+  function mkTick() {
+    if (view !== "timeline") return;
+    const t = mkNow();
+    const setText = (id, v) => { const el = $(id); if (el && el.textContent !== v) el.textContent = v; };
+    setText("mkTime", MK.lay ? `${fmtTenths(t)} / ${fmtTenths(MK.lay.duration)}` : fmtTenths(t));
+    setText("tlTc", tlTc(t));
+    setText("mkPlay", ph.rate ? "❚❚ Stop" : "▶ Play");
+    // page along with the playhead, like Premiere (unless you've just scrolled by hand)
+    const x = tlX(t), W = tlW();
+    if (MK.lay && (x > TLH.head + W - 8 || x < TLH.head) && performance.now() - TL.userScrollAt > 3000 && !TL.scrubbing) {
+      TL.view0 = Math.max(0, Math.min(t - 0.05 * W / TL.pps, Math.max(0, tlDur() - W / TL.pps)));
+      tlDraw();
+    } else tlHead();
+  }
+
+  // ----- live view of Resolve's viewer (window capture, nothing copied) -----
+  function lvNote(msg) { const n = $("pvNote"); if (n) { n.textContent = msg || ""; n.hidden = !msg; } }
+  function lvSaved(name) { try { return JSON.parse(localStorage.getItem("te-live-crop:" + name) || "null"); } catch (e) { return null; } }
+  async function lvSources() {
+    if (!window.textEditCapture) return { error: "The live view works in the FS Text-based Editor window inside Resolve." };
+    return window.textEditCapture.sources();
+  }
+  async function lvStart(pick) {
+    lvStop();
+    const res = await lvSources();
+    if (res.error) { lvNote(res.error); return; }
+    let want = null; try { want = localStorage.getItem("te-live-source"); } catch (e) {}
+    const src = pick || res.sources.find(x => x.name === want)
+      || res.sources.find(x => !x.screen && /davinci resolve/i.test(x.name));
+    if (!src) { lvNote("Choose what to show: Live view source…"); return; }
+    try {
+      LV.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
+        chromeMediaSource: "desktop", chromeMediaSourceId: src.id, maxWidth: 1280, maxHeight: 720, maxFrameRate: 20 } } });
+    } catch (e) { lvNote(`Couldn't show “${src.name}”: ${e.message}`); return; }
+    LV.source = src;
+    try { localStorage.setItem("te-live-source", src.name); } catch (e) {}
+    const v = $("lvVideo"); v.srcObject = LV.stream;
+    v.onloadedmetadata = () => {
+      LV.vw = v.videoWidth; LV.vh = v.videoHeight;
+      LV.crop = lvSaved(src.name) || (src.screen ? { x: 0, y: 0, w: 1, h: 1 } : null);
+      lvLayout();
+      lvNote(LV.crop ? "" : "Press Mark viewer and drag a box around Resolve's viewer.");
+    };
+  }
+  function lvStop() {
+    if (LV.stream) LV.stream.getTracks().forEach(t => t.stop());
+    LV.stream = null;
+    const v = $("lvVideo"); if (v) v.srcObject = null;
+  }
+  function lvLayout() {
+    const pv = $("pv"), v = $("lvVideo"), box = $("pvBox"); if (!pv || !v || !box) return;
+    const c = LV.crop || { x: 0, y: 0, w: 1, h: 1 };
+    const aspect = LV.vw ? (c.w * LV.vw) / (c.h * LV.vh)
+      : (MK.lay && MK.lay.size ? MK.lay.size[0] / MK.lay.size[1] : 9 / 16);
+    // as big as the space allows, at the picture's shape
+    const bw = box.clientWidth, bh = box.clientHeight;
+    const w = Math.min(bw, bh * aspect), h = w / aspect;
+    pv.style.width = `${Math.floor(w)}px`; pv.style.height = `${Math.floor(h)}px`;
+    Object.assign(v.style, { position: "absolute", width: `${100 / c.w}%`, height: `${100 / c.h}%`,
+      left: `${-100 * c.x / c.w}%`, top: `${-100 * c.y / c.h}%`, objectFit: "fill" });
+  }
+  async function lvChoose() {
+    const res = await lvSources();
+    if (res.error) { toast(res.error); return; }
+    const box = document.createElement("div"); box.className = "lvpick";
+    box.innerHTML = `<div class="lvpanel"><h2>Show live in FS Text-based Editor</h2>
+      <p class="hint">Pick Resolve's window (then mark its viewer once), or the monitor Resolve's Video Clean Feed goes to
+      (Workspace > Video Clean Feed): that shows just the picture, with nothing to mark.</p><div class="lvgrid"></div>
+      <div class="actions"><button class="btn" id="lvCancel">Cancel</button></div></div>`;
+    const grid = box.querySelector(".lvgrid");
+    for (const src of res.sources) {
+      const b = document.createElement("button"); b.className = "lvsrc";
+      const img = document.createElement("img"); img.src = src.thumb; img.alt = "";
+      const cap = document.createElement("span"); cap.textContent = (src.screen ? "Display: " : "") + src.name;
+      b.append(img, cap);
+      b.onclick = () => { box.remove(); lvStart(src); };
+      grid.appendChild(b);
+    }
+    box.querySelector("#lvCancel").onclick = () => box.remove();
+    document.body.appendChild(box);
+  }
+  function lvMark() {
+    if (!LV.stream || !LV.vw) { toast("Start the live view first (Live view source…)."); return; }
+    const box = document.createElement("div"); box.className = "lvpick";
+    box.innerHTML = `<div class="lvpanel lvmark"><h2>Drag a box around Resolve's viewer</h2>
+      <div class="lvstage"><video autoplay muted playsinline></video><div class="lvrect" hidden></div></div>
+      <div class="actions"><button class="btn" id="lvWhole">Whole picture</button><button class="btn" id="lvCancel">Cancel</button>
+      <button class="btn primary" id="lvSave" disabled>Save</button></div></div>`;
+    const stage = box.querySelector(".lvstage"), vid = stage.querySelector("video"), rect = stage.querySelector(".lvrect");
+    vid.srcObject = LV.stream;
+    stage.style.aspectRatio = `${LV.vw / LV.vh}`;
+    let drag = null, crop = null;
+    const pos = (e) => { const r = stage.getBoundingClientRect();
+      return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
+    const draw = () => { if (!crop) return; Object.assign(rect.style, { left: crop.x * 100 + "%", top: crop.y * 100 + "%",
+      width: crop.w * 100 + "%", height: crop.h * 100 + "%" }); rect.hidden = false; };
+    stage.onmousedown = (e) => { e.preventDefault(); drag = pos(e); crop = { x: drag.x, y: drag.y, w: 0, h: 0 }; draw(); };
+    window.addEventListener("mousemove", (e) => { if (!drag) return; const p2 = pos(e);
+      crop = { x: Math.min(drag.x, p2.x), y: Math.min(drag.y, p2.y), w: Math.abs(p2.x - drag.x), h: Math.abs(p2.y - drag.y) }; draw(); });
+    window.addEventListener("mouseup", () => { if (!drag) return; drag = null;
+      box.querySelector("#lvSave").disabled = !(crop && crop.w > 0.02 && crop.h > 0.02); });
+    const done = (c) => { if (c) { LV.crop = c; try { localStorage.setItem("te-live-crop:" + LV.source.name, JSON.stringify(c)); } catch (e) {} lvLayout(); lvNote(""); } box.remove(); };
+    box.querySelector("#lvSave").onclick = () => done(crop);
+    box.querySelector("#lvWhole").onclick = () => done({ x: 0, y: 0, w: 1, h: 1 });
+    box.querySelector("#lvCancel").onclick = () => done(null);
+    document.body.appendChild(box);
+  }
+
+  // ---------- caption editor ----------
+  function setView(v) {
+    if (v === view) return;
+    if (view === "timeline") mockLeave();
+    view = v;
+    $("docNotes").hidden = v !== "transcript";  // (the transcript's messages belong to it)
+    docEl.classList.toggle("mockview", v === "timeline");
+    docEl.hidden = v === "setup"; $("setup").hidden = v !== "setup";
+    $("keysHint").textContent = v === "captions"
+      ? "Click a caption to jump there · Double-click to edit · Enter saves, Shift+Enter starts a new line, Esc cancels · Update Resolve applies your changes"
+      : v === "setup"
+      ? "Jobs here keep running while you switch pages or timelines · progress and Stop are at the bottom right"
+      : v === "timeline"
+      ? "Works like the Transcript view: Space and clicks hand you to Resolve, where your own keys work · Double-click a caption to edit it · Tab next · Return saves and plays · Drag a caption's edge on the timeline to retime it · Drag across the tracks to set In/Out · Alt+scroll zooms"
+      : "Click a word to move Resolve’s playhead · Drag across words to set In/Out · then use your own keys in Resolve · Double-click to fix a word";
+    $("viewTranscript").setAttribute("aria-pressed", v === "transcript" ? "true" : "false");
+    $("viewCaptions").setAttribute("aria-pressed", v === "captions" ? "true" : "false");
+    $("viewSetup").setAttribute("aria-pressed", v === "setup" ? "true" : "false");
+    clearSel();
+    if (v === "captions") { if (caps && capDirty) renderCaptions(); else loadCaptions(); }
+    else if (v === "timeline") mockEnter();
+    else if (v === "setup") { capEls = []; capNow = -1; mcTracks(); }
+    else { capEls = []; capNow = -1; render(false); }
+  }
+  $("viewSetup").onclick = () => setView("setup");
+  $("cleanNames").onclick = async () => {
+    if (busy) return;
+    try {
+      const r = await api("/api/cleanup_names", {});
+      const done = r.renamed.map(x => `“${x.from}” → “${x.to}”`);
+      const left = r.skipped.map(x => tr(`“${x.original}”: ${x.timelines.length} timelines come from it, so they were left as they are (${x.timelines.join(", ")}).`));
+      if (!done.length && !left.length) toast("No timeline names to clean up: every original is still there.", "info");
+      else banner((done.length ? tr(`Renamed ${done.length}:`) + " " + done.join(", ") + "." : "") +
+                  (left.length ? " " + left.join(" ") : ""), [["OK", () => {}]]);
+      loadDoc();
+    } catch (e) { toast(e.message); }
+  };
+  // Export data / Import data: to carry the transcripts and analyses to another computer
+  $("exportData").onclick = async () => {
+    if (busy) return;
+    const btn = $("exportData");
+    // where: the system's folder picker (in the plugin window; in a browser, the Desktop)
+    const pick = window.textEditHelper && window.textEditHelper.chooseFolder;
+    const dest = pick ? await pick({ title: tr("Choose where to save the export"), button: tr("Export here") }) : "";
+    if (pick && !dest) return;
+    btn.disabled = true;
+    try {
+      const models = $("exportModels").checked;
+      btn.textContent = tr(models ? "Exporting (with models)…" : "Exporting…");
+      if ($("exportAll").checked) {  // (may open each project in turn: a background job, with progress and Stop)
+        await api("/api/export_data", { models, dest, all_projects: true }, 60000);
+        jobWasRunning = true; jobRunning = true; setStatus(tr("Exporting…"));
+        return;
+      }
+      showExported(await api("/api/export_data", { models, dest }, 3600000), models);
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; btn.textContent = tr("Export data"); }
+  };
+  function showExported(r, models) {
+    const parts = [tr(`${r.transcripts} transcript${r.transcripts === 1 ? "" : "s"}`),
+                   tr(`${r.analyses} analys${r.analyses === 1 ? "is" : "es"}`)];
+    if (models) parts.push(r.models && r.models.length
+      ? tr(`${r.models.length} model${r.models.length === 1 ? "" : "s"}`) + " (" +
+        (r.copied_mb ? tr(`${r.copied_mb} MB copied`) : "") + (r.copied_mb && r.already_mb ? ", " : "") +
+        (r.already_mb ? tr(`${r.already_mb} MB already there`) : "") + ")"
+      : tr("no downloaded models"));
+    banner(tr(`Saved in “${r.folder}”: ${parts.join(", ")}.`) + " " +
+           tr("Copy that folder to the other computer, press Import data there and choose it.") +
+           (r.left_behind ? " " + tr(`${r.left_behind} transcript${r.left_behind === 1 ? " is" : "s are"} from projects not opened since this update, so not included: tick “all projects” to gather them, or open those projects in Resolve with this panel, then export again.`) : ""),
+           [["OK", () => {}]]);
+  }
+  try { $("exportAll").checked = !!JSON.parse(localStorage.getItem("fs-export-all") || "false"); } catch (e) {}
+  $("exportAll").onchange = () => { try { localStorage.setItem("fs-export-all", JSON.stringify($("exportAll").checked)); } catch (e) {} };
+  try { $("exportModels").checked = !!JSON.parse(localStorage.getItem("fs-export-models") || "false"); } catch (e) {}
+  $("exportModels").onchange = () => { try { localStorage.setItem("fs-export-models", JSON.stringify($("exportModels").checked)); } catch (e) {} };
+  $("importData").onclick = async () => {
+    if (busy) return;
+    const pick = window.textEditHelper && window.textEditHelper.chooseFolder;
+    if (!pick) { $("importFile").value = ""; $("importFile").click(); return; }  // (in a browser: the page's own picker)
+    const folder = await pick({ title: tr("Choose the “FS Text-based Editor export” folder"), button: tr("Import") });
+    if (!folder) return;
+    const btn = $("importData");
+    btn.disabled = true; btn.textContent = tr("Importing…");
+    try {
+      const r = await api("/api/import_folder", { folder }, 3600000);  // (read straight from the folder, models and all)
+      showImported(r, r.models || 0, r.models_mb || 0);
+      loadDoc();
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; btn.textContent = tr("Import data"); }
+  };
+  function showImported(r, nModels, mb) {
+    const got = [];
+    if (r.transcripts) got.push(tr(`${r.transcripts} transcript${r.transcripts === 1 ? "" : "s"}`));
+    if (r.analyses) got.push(tr(`${r.analyses} analys${r.analyses === 1 ? "is" : "es"}`));
+    if (r.names_added) got.push(tr(`${r.names_added} name${r.names_added === 1 ? "" : "s"} or term${r.names_added === 1 ? "" : "s"}`));
+    if (nModels) got.push(tr(`${nModels} model${nModels === 1 ? "" : "s"}`) + ` (${mb} MB)`);
+    banner((got.length ? tr(`Imported ${got.join(", ")}.`) : tr("Nothing new to import: this computer already has all of it.")) +
+           (r.skipped ? " " + tr(`${r.skipped} transcript${r.skipped === 1 ? " was" : "s were"} kept as they were here (edited more recently here).`) : ""),
+           [["OK", () => {}]]);
+  }
+  $("importFile").onchange = async () => {
+    const all = Array.from($("importFile").files || []);
+    if (!all.length) return;
+    const rel = (f) => (f.webkitRelativePath || f.name).split("/").slice(1).join("/");  // (below the chosen folder)
+    const zips = all.filter(f => /^FS Text-based Editor data .*\.zip$/.test(rel(f))).sort((a, b) => a.name < b.name ? 1 : -1);
+    const modelFiles = all.filter(f => rel(f).startsWith("models/") && !/(^|\/)\./.test(rel(f)));
+    if (!zips.length && !modelFiles.length) {
+      toast("That folder has no FS Text-based Editor export in it: choose the folder “FS Text-based Editor export”.");
+      $("importFile").value = "";
+      return;
+    }
+    const btn = $("importData");
+    btn.disabled = true;
+    try {
+      let r = {}, nModels = 0, mb = 0;
+      if (zips.length) {
+        btn.textContent = tr("Importing…");
+        r = await api("/api/import_data", zips[0], 600000);
+      }
+      if (modelFiles.length) {
+        const byPath = new Map(modelFiles.map(f => [rel(f).slice(7), f]));
+        const m = await api("/api/models_missing", { files: [...byPath].map(([path, f]) => ({ path, size: f.size })) }, 60000);
+        // (each model's refs last: it only points at a model once all of it is in place)
+        const todo = m.missing.slice().sort((a, b) => (a.includes("/refs/") - b.includes("/refs/")));
+        const total = todo.reduce((t, p) => t + byPath.get(p).size, 0);
+        let done = 0;
+        for (const p of todo) {
+          const f = byPath.get(p);
+          btn.textContent = tr(`Importing models… ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB`);
+          const res = await fetch("/api/import_model_file?path=" + encodeURIComponent(p),
+            { method: "POST", headers: { "X-TextEdit": "1", "Content-Type": "application/octet-stream" }, body: f });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Request failed (${res.status})`);
+          done += f.size;
+        }
+        nModels = new Set(todo.filter(p => !p.includes("/refs/")).map(p => p.split("/")[0])).size;
+        mb = Math.round(total / 1e6);
+      }
+      showImported(r, nModels, mb);
+      loadDoc();
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; btn.textContent = tr("Import data"); $("importFile").value = ""; }
+  };
+  // Remove Silence and Remove filler words show their result in the transcript
+  $("setup").addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest("#silenceBtn, #delFillers")) setView("transcript");
+  }, true);
+
+  // ---------- Setup & Processing: Organize & sync ----------
+  const SYNC_HINTS = {
+    "timecode+sound": "Each clip goes where its timecode says; clips with no timecode are placed by their sound. When every clip has timecode, no sound is read.",
+    "timecode": "Each clip goes where its timecode says. Clips with no timecode are left out (listed afterwards).",
+    "waveform": "Every clip placed by matching its sound with the others (good when the timecode wasn’t synced). Slower.",
+  };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const stored = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+  (() => { const sv = stored("fs-sync") || {};
+    if (sv.source) $("syncSource").value = sv.source;
+    if (sv.method) $("syncMethod").value = sv.method;
+    $("syncFine").checked = !!sv.fine; })();
+  const syncHint = () => { $("syncMethodHint").textContent = SYNC_HINTS[$("syncMethod").value] || "";
+    store("fs-sync", { source: $("syncSource").value, method: $("syncMethod").value, fine: $("syncFine").checked }); };
+  $("syncFine").addEventListener("change", syncHint);
+  $("syncMethod").addEventListener("change", syncHint);
+  $("syncSource").addEventListener("change", syncHint);
+  syncHint();
+  $("syncBtn").onclick = async () => {
+    try {
+      await api("/api/sync", { source: $("syncSource").value, method: $("syncMethod").value, fine: $("syncFine").checked });
+      jobWasRunning = true; jobRunning = true; setStatus("Organizing…");
+    } catch (e) { toast(e.message); }
+  };
+
+  // ---------- Setup & Processing: Multi-camera editor ----------
+  let mcExtra = [];   // [{video, audio}] extra cameras
+  let mcSig = "";
+  const mcSaved = stored("fs-multicam") || {};
+  const MC_EXTRA = 7;  // (10 cameras in all, with each speaker's and the wide)
+  if (mcSaved.extra) mcExtra = mcSaved.extra.slice(0, MC_EXTRA);
+  ["wide_level:mcWideLevel", "filler_level:mcFiller"].forEach(kv => {
+    const [k, id] = kv.split(":"); if (mcSaved[k] != null) $(id).value = mcSaved[k]; });
+  function mcOptions(sel, kind, names, value, none) {
+    sel.innerHTML = "";
+    if (none) { const o = document.createElement("option"); o.value = ""; o.textContent = none; sel.appendChild(o); }
+    names.forEach((nm, i) => { const o = document.createElement("option"); o.value = String(i + 1);
+      const tag = (kind === "audio" ? "A" : "V") + (i + 1);
+      o.textContent = nm && nm !== (kind === "audio" ? "Audio " : "Video ") + (i + 1) ? `${tag} · ${nm}` : tag; sel.appendChild(o); });
+    const want = value == null ? "" : String(value);
+    sel.value = [...sel.options].some(o => o.value === want) ? want : (sel.options[0] ? sel.options[0].value : "");
+  }
+  function mcSettings() {
+    return { speakers: [{ audio: +$("mcA_audio").value, cameras: [+$("mcA_video").value] },
+                        { audio: +$("mcB_audio").value, cameras: [+$("mcB_video").value] }],
+             wide: $("mcWide").value ? [+$("mcWide").value] : [],
+             extra: mcExtra.filter(x => x.video).map(x => ({ video: +x.video, audio: x.audio ? +x.audio : null })),
+             wide_level: $("mcWideLevel").value, filler_level: $("mcFiller").value };
+  }
+  let mcTimer = 0;
+  function mcPreview() {  // what Create Edit would make with these settings (instant, from the analysis)
+    clearTimeout(mcTimer);
+    mcTimer = setTimeout(async () => {
+      if (!doc || !doc.analysis) { $("mcState").textContent = ""; return; }
+      try {
+        const r = await api("/api/multicam_preview", { settings: mcSettings() });
+        if (!r.ready) { $("mcState").textContent = r.changed ? tr("The timeline has changed since: press Re-analyze (only what changed is redone).") : ""; return; }
+        $("mcState").textContent = `Create Edit would make ${r.shots} shots: ` +
+          r.live.map(x => `V${x.track} (${x.who}) ${Math.round(x.share * 100)}%`).join(", ") + "." +
+          ((r.notes || []).length ? " " + r.notes.map(x => x[0].toUpperCase() + x.slice(1)).join(". ") + "." : "");
+      } catch (e) { $("mcState").textContent = e.message; }
+    }, 250);
+  }
+  function mcSave() {
+    mcPreview();
+    const st = mcSettings();
+    store("fs-multicam", { a: [st.speakers[0].audio, st.speakers[0].cameras[0]], b: [st.speakers[1].audio, st.speakers[1].cameras[0]],
+                           wide: $("mcWide").value, extra: mcExtra, wide_level: st.wide_level, filler_level: st.filler_level,
+                           });
+  }
+  function mcTracks(force) {
+    if (!doc || !doc.tracks) return;
+    const an = doc.tracks.audio_names || [], vn = doc.tracks.video_names || [];
+    const sig = an.join("|") + "#" + vn.join("|");
+    if (sig === mcSig && !force) return;
+    const sv = mcSig ? null : (stored("fs-multicam") || {});  // (the first time: what was chosen last)
+    const cur = (id) => $(id).value;
+    const pick = (id, saved, dflt) => sv ? (saved != null && saved !== "" ? saved : dflt) : (cur(id) || dflt);
+    mcSig = sig;
+    mcOptions($("mcA_audio"), "audio", an, pick("mcA_audio", sv && sv.a && sv.a[0], 1));
+    mcOptions($("mcB_audio"), "audio", an, pick("mcB_audio", sv && sv.b && sv.b[0], 2));
+    mcOptions($("mcA_video"), "video", vn, pick("mcA_video", sv && sv.a && sv.a[1], 1));
+    mcOptions($("mcB_video"), "video", vn, pick("mcB_video", sv && sv.b && sv.b[1], 2));
+    mcOptions($("mcWide"), "video", vn, pick("mcWide", sv && sv.wide, vn.length >= 3 ? 3 : ""), "None");
+    mcRenderExtra();
+  }
+  function mcRenderExtra() {
+    const box = $("mcExtra"); box.innerHTML = "";
+    if (!doc || !doc.tracks) return;
+    const an = doc.tracks.audio_names || [], vn = doc.tracks.video_names || [];
+    mcExtra.forEach((x, k) => {
+      const lbl = document.createElement("span"); lbl.className = "mclbl"; lbl.textContent = `Extra camera ${k + 1}`;
+      const au = document.createElement("select"); au.setAttribute("aria-label", "Whose camera");
+      mcOptions(au, "audio", an, x.audio, "Nobody (another wide)");
+      [...au.options].forEach((o, i) => { if (i) o.textContent = "Follows " + o.textContent; });
+      const vi = document.createElement("select"); vi.setAttribute("aria-label", "Camera");
+      mcOptions(vi, "video", vn, x.video);
+      x.video = vi.value;
+      au.onchange = () => { x.audio = au.value; mcSave(); };
+      vi.onchange = () => { x.video = vi.value; mcSave(); };
+      const del = document.createElement("button"); del.className = "mcx"; del.textContent = "×";
+      del.title = "Remove this camera"; del.setAttribute("aria-label", "Remove this camera");
+      del.onclick = () => { mcExtra.splice(k, 1); mcRenderExtra(); mcSave(); };
+      box.append(lbl, au, vi, del);
+    });
+    $("mcAddCam").disabled = mcExtra.length >= MC_EXTRA;
+  }
+  $("mcAddCam").onclick = () => {
+    if (mcExtra.length >= MC_EXTRA || !doc) return;
+    const used = new Set([$("mcA_video").value, $("mcB_video").value, $("mcWide").value, ...mcExtra.map(x => String(x.video))]);
+    const n = (doc.tracks.video_names || []).length;
+    let free = "";
+    for (let i = 1; i <= n; i++) if (!used.has(String(i))) { free = String(i); break; }
+    if (!free) { toast("Every video track is already chosen: add a track for the camera in Resolve first.", "info"); return; }
+    mcExtra.push({ video: free, audio: "" }); mcRenderExtra(); mcSave();
+  };
+  ["mcA_audio", "mcB_audio", "mcA_video", "mcB_video", "mcWide", "mcWideLevel", "mcFiller"]
+    .forEach(id => $(id).addEventListener("change", mcSave));
+  $("mcBtn").onclick = async () => {
+    if (!doc || !doc.analysis) return;
+    mcSave();
+    try {
+      await api("/api/multicam", { settings: mcSettings() });
+      jobWasRunning = true; jobRunning = true; setStatus("Multi-camera edit…");
+    } catch (e) { toast(e.message); loadDoc(); }
+  };
+  $("viewTranscript").onclick = () => setView("transcript");
+  $("viewCaptions").onclick = () => setView("captions");
+
+  async function loadCaptions() {
+    try { caps = await api("/api/captions", {}); capDirty = 0; renderCaptions(); }
+    catch (e) { caps = null; empty("Can’t read the captions", e.message); }
+  }
+  // captions are short, so their times show tenths of a second
+  const fmtTenths = (t) => { t = Math.max(0, t); const m = Math.floor(t / 60), sec = (t % 60).toFixed(1);
+    return `${m}:${sec.padStart(4, "0")}`; };
+  function capTime(c) { return fmtTenths(c.s) + "–" + fmtTenths(c.e); }
+  // the caption list lives in the Captions view, or in the left of the Timeline view
+  const capHost = () => (view === "timeline" && $("tlList")) || docEl;
+  function renderCaptions() {
+    const host = capHost(), scroll = host.scrollTop;
+    host.innerHTML = ""; capEls = []; capNow = -1;
+    const bar = document.createElement("div"); bar.className = "capbar";
+    const n = caps && caps.cues ? caps.cues.length : 0;
+    // the buttons first, side by side; what the list holds (and any changes waiting) on a line below
+    const info = document.createElement("span"); info.className = "capinfo";
+    info.textContent = n ? `${n} caption${n > 1 ? "s" : ""} on Subtitle 1 · double-click one to edit it` : "";
+    if (capDirty) {
+      const d = document.createElement("span"); d.className = "dirty";
+      d.textContent = ` · ${capDirty} change${capDirty > 1 ? "s" : ""} not in Resolve yet`; info.appendChild(d);
+    }
+    queueMicrotask(() => bar.appendChild(info));  // after the buttons, whatever else is added
+    const upd = document.createElement("button"); upd.className = "btn primary"; upd.textContent = "Update Resolve";
+    upd.disabled = !capDirty; upd.onclick = pushCaptions; bar.appendChild(upd);  // pushCaptions waits its turn itself
+    const ref = document.createElement("button"); ref.className = "btn"; ref.textContent = "Refresh";
+    ref.title = "Read the timeline, captions and tracks from Resolve again (after changes made there)";
+    ref.onclick = refreshFromResolve; bar.appendChild(ref);
+    const make = document.createElement("button"); make.className = "btn"; make.textContent = "Make from transcript";
+    make.title = "Make new subtitles from the transcript (uses the format menu)";
+    make.onclick = async () => { await makeSubtitles(); if (!capDirty) loadCaptions(); }; bar.appendChild(make);
+    if (capDirty) {
+      const undo = document.createElement("button"); undo.className = "btn"; undo.textContent = "Discard changes";
+      undo.onclick = loadCaptions; bar.appendChild(undo);
+    }
+    host.appendChild(bar);
+    if (!n) {
+      const d = document.createElement("div"); d.className = "empty";
+      d.innerHTML = "<strong>No captions on this timeline yet</strong>";
+      d.appendChild(document.createTextNode("Press Make from transcript, or add subtitles to Subtitle 1 in Resolve; they show up here to edit."));
+      host.appendChild(d); return;
+    }
+    caps.cues.forEach((c, i) => {
+      const row = document.createElement("div"); row.className = "caprow";
+      const g = document.createElement("div"); g.className = "gutter";
+      const ts = document.createElement("button"); ts.className = "ts"; ts.textContent = capTime(c);
+      ts.onclick = () => { seek(c.s); handBack(); }; g.appendChild(ts);
+      const p = document.createElement("p"); p.className = "cap" + (c.edited ? " edited" : ""); p.textContent = c.text;
+      p.onclick = () => { if (p.isContentEditable) return; clearTimeout(p._t); p._t = setTimeout(() => { seek(c.s); handBack(); }, 260); };
+      p.ondblclick = () => { clearTimeout(p._t); editCaption(i); };
+      const acts = document.createElement("span"); acts.className = "capacts";
+      const mk = (label, title, fn) => { const b = document.createElement("button"); b.className = "del"; b.textContent = label;
+        b.title = title; b.onclick = fn; acts.appendChild(b); };
+      mk("✂", "Split this caption at the playhead", () => splitCaption(i));
+      if (i + 1 < caps.cues.length) mk("⤵", "Join this caption with the next one", () => mergeCaption(i));
+      mk("×", "Delete this caption", () => deleteCaption(i));
+      row.append(g, p, acts); host.appendChild(row); capEls.push(p);
+    });
+    host.scrollTop = scroll;
+  }
+  function showCap(t) {
+    if (!caps || !caps.cues) return;
+    let i = -1;
+    if (t != null) for (let k = 0; k < caps.cues.length; k++) { if (caps.cues[k].s <= t && t < caps.cues[k].e) { i = k; break; } }
+    if (i === capNow) return;
+    if (capEls[capNow]) capEls[capNow].classList.remove("now");
+    capNow = i;
+    if (capEls[i]) {
+      capEls[i].classList.add("now");
+      if ($("follow").getAttribute("aria-pressed") === "true" && performance.now() - lastUserScroll > 3000) {
+        const r = capEls[i].getBoundingClientRect(), v = docEl.getBoundingClientRect();
+        if (r.top < v.top + 40 || r.bottom > v.bottom - 40) capEls[i].scrollIntoView({ block: "center" });
+      }
+    }
+  }
+  function editCaption(i, chained) {
+    if (!capEls[i]) return;
+    if (view === "timeline" && !chained && ph.rate) {
+      // Resolve is playing: stop it first, and only open the caption once the panel has the keyboard
+      // back (while Resolve is in front for that moment, typing would go to it as shortcuts). If
+      // Resolve is already stopped there's nothing to send, and the caption opens at once.
+      capEls[i].classList.add("opening");
+      resolvePlay("stop").then(() => { if (capEls[i]) capEls[i].classList.remove("opening"); beginEdit(i); });
+      return;
+    }
+    beginEdit(i);
+  }
+  function beginEdit(i) {
+    const el = capEls[i], cue = caps.cues[i], before = cue.text;
+    if (!el || editing) return;
+    if (view === "timeline") seek(cue.s + 0.001);  // Resolve shows the caption being edited
+    editing = el; el.contentEditable = "true"; el.focus();
+    el.scrollIntoView({ block: "nearest" });
+    const sel = getSelection(), r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r);
+    showDraft(el.innerText);
+    const finish = (save, then) => {
+      el.removeEventListener("keydown", key); el.removeEventListener("blur", blur); el.removeEventListener("input", input);
+      el.contentEditable = "false"; editing = null; getSelection().removeAllRanges(); showDraft(null);
+      const txt = el.innerText.replace(/\u00a0/g, " ").split("\n").map(l => l.trim()).filter(Boolean).join("\n");
+      let next = then;
+      if (!save || txt === before) el.textContent = before;
+      else if (!txt) { deleteCaption(i); if (typeof then === "number" && then > i) next = then - 1; }
+      else { cue.text = txt; cue.edited = true; capDirty++; renderCaptions(); }
+      if (typeof next === "number") editCaption(Math.max(0, Math.min(caps.cues.length - 1, next)), true);
+      else if (next === "play") resolvePlay("play");
+      else if (next === "resolve") handBack();  // done typing: your keys go to Resolve again
+    };
+    const key = (e) => {
+      e.stopPropagation();
+      if (e.key === "Tab") { e.preventDefault(); finish(true, i + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true, view === "timeline" ? "play" : "resolve"); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false, "resolve"); }
+    };
+    // clicking elsewhere in the panel saves; the whole window losing focus for a moment doesn't end it
+    const blur = () => { if (editing === el && document.hasFocus()) finish(true); };
+    const input = () => showDraft(el.innerText);
+    el.addEventListener("keydown", key); el.addEventListener("blur", blur); el.addEventListener("input", input);
+  }
+  // while a caption is being typed, the new wording shows over the live picture
+  function showDraft(text) { const o = $("pvCap"); if (o) o.textContent = text == null ? "" : text; }
+  const capFrame = () => 1 / ((MK.lay && MK.lay.fps) || (doc && doc.timeline.fps) || 24);
+  function capChanged() { capDirty++; renderCaptions(); if (view === "timeline") tlDraw(); }
+  function splitCaption(i) {
+    const c = caps.cues[i], f = capFrame(), t = Math.round(mkNow() / f) * f;
+    if (!(t > c.s + f && t < c.e - f)) { toast("Put the playhead inside this caption, where it should split."); return; }
+    const words = c.text.replace(/\n/g, " ").split(/\s+/).filter(Boolean);
+    if (words.length < 2) { toast("That caption is a single word: there's nothing to split."); return; }
+    // the words spoken before the playhead go in the first half (by the transcript's word timings
+    // when they match this caption's words; otherwise in proportion to time)
+    let k = null;
+    const ws = ((MK.lay && MK.lay.word_starts) || []).filter(x => x >= c.s - 0.02 && x < c.e - 0.02);
+    if (ws.length === words.length) k = ws.filter(x => x < t - 0.02).length;
+    if (k == null) k = Math.round(words.length * (t - c.s) / (c.e - c.s));
+    k = Math.max(1, Math.min(words.length - 1, k));
+    caps.cues.splice(i, 1, { s: c.s, e: t, text: words.slice(0, k).join(" "), edited: true },
+                           { s: t, e: c.e, text: words.slice(k).join(" "), edited: true });
+    capChanged();
+  }
+  function mergeCaption(i) {
+    const a = caps.cues[i], b = caps.cues[i + 1]; if (!b) return;
+    caps.cues.splice(i, 2, { s: a.s, e: b.e, text: (a.text + " " + b.text).replace(/\s*\n\s*/g, " "), edited: true });
+    capChanged();
+  }
+  function deleteCaption(i) {
+    const gone = caps.cues.splice(i, 1)[0];
+    if (i > 0 && caps.cues[i - 1].e >= gone.s - 0.001) caps.cues[i - 1].e = gone.e;  // stay gap-free
+    capDirty++; renderCaptions();
+  }
+  // Compare: both alignment models' subtitles on the timeline, to judge which places words better
+  $("compareBtn").onclick = async () => {
+    if (busy) return;
+    busy = true; setStatus("Putting both models' subtitles on the timeline…");
+    try {
+      const format = $("subFormat").value;
+      const chars = Math.max(4, Math.min(80, parseInt($("subChars").value, 10) || 16));
+      const lines = format === "custom" ? parseInt($("subLines").value, 10) : (format === "2x42" ? 2 : 1);
+      const r = await api("/api/compare", { format, chars, lines }, 120000);
+      if (r.both_tracks) {
+        banner(`Both models are on the timeline: wav2vec 2.0's ${r.english} subtitles on Subtitle 1 (renamed ` +
+          `“wav2vec 2.0”) and MMS's ${r.mms} on Subtitle 2 (“MMS”). Turn one track off at a time in Resolve to ` +
+          "compare them. When you're done, delete the track you don't want.");
+      } else {
+        banner(`Resolve wouldn't put the second set on Subtitle 2 (${r.reason}), so: wav2vec 2.0's ` +
+          `${r.english} subtitles are on Subtitle 1, and ${r.markers / 2} words where the models disagree by more ` +
+          "than a frame have markers: blue where wav2vec 2.0 starts the word, green where MMS does. In " +
+          "Resolve, jump between markers (Shift+Up/Down arrow by default) and play from each.",
+          [["Clear comparison markers", async () => {
+            try { const c = await api("/api/compare", { clear: true }); toast(`Removed ${c.cleared} markers.`, "info"); }
+            catch (e) { toast(e.message); }
+          }]]);
+      }
+      await loadDoc();
+    } catch (e) { toast(e.message); }
+    finally { busy = false; setStatus(""); }
+  };
+  async function refreshFromResolve() {
+    if (busy) return;
+    if (capDirty && !confirm(`You have ${capDirty} caption change${capDirty > 1 ? "s" : ""} not in Resolve yet. ` +
+                             "Refresh anyway and lose them?")) return;
+    busy = true; setStatus("Reading the timeline from Resolve…");
+    try {
+      capDirty = 0; caps = null;
+      doc = await api("/api/doc");              // the transcript, rebuilt from the timeline as it is now
+      if (view === "timeline") {
+        WAVE.got.clear();
+        await mockLoad();                       // the tracks
+        MK.sig = doc.sig;
+      }
+      await loadCaptions();                     // the subtitle track
+      toast("Up to date with Resolve.", "info");
+    } catch (e) { toast(e.message); }
+    finally { busy = false; setStatus(""); }
+  }
+  async function pushCaptions() {
+    if (!caps || busy) return;
+    busy = true; setStatus("Updating the subtitles in Resolve…");
+    try {
+      const r = await api("/api/captions", { cues: caps.cues.map(c => ({ s: c.s, e: c.e, text: c.text })) });
+      const show = [["Show file", () => api("/api/reveal", { path: r.path }).catch(e => toast(e.message))]];
+      if (r.placed) { toast(`Updated ${r.cues} captions in Resolve.`, "info"); await loadCaptions(); }
+      else banner(`Your edited captions are saved as an .srt file. ${r.reason || ""} To use them: delete the ` +
+                  `subtitles on Subtitle 1 in Resolve, then File > Import > Subtitle… and drag the file onto the timeline's start.`, show);
+    } catch (e) { toast(e.message); }
+    finally { busy = false; setStatus(""); if (view === "captions") renderCaptions(); }
+  }
+
+  // Ctrl+G (here, or in Resolve while it's in front): a new timeline from what's selected on
+  // Resolve's timeline, made as Convert compound clips makes them. The name and Vertical settings
+  // are kept by the helper too, for when Ctrl+G is pressed in Resolve.
+  const sendConvertSettings = () => api("/api/settings", {
+    convert_prefix: $("convName").value.trim() || "short", convert_vertical: $("convVertical").checked }).catch(() => {});
+  $("convName").addEventListener("change", sendConvertSettings);
+  $("convVertical").addEventListener("change", sendConvertSettings);
+  setTimeout(sendConvertSettings, 1500);
+  function selectionResult(r) {
+    if (r && r.compound_only) {
+      banner(`Compound clip “${r.clip}” made from the selection and in the Media Pool` +
+        (r.restored ? "; your timeline is as it was." :
+          `, but it's still on your timeline too: undo in Resolve, or decompose it (Clip > Decompose in Place).`) +
+        " Convert compound clips makes timelines from it.");
+      return;
+    }
+    if (!r || !r.timeline) return;
+    const c = r.converted || {};
+    banner(`New timeline “${r.timeline}” made from the selection` + (r.vertical ? ", vertical (1080 × 1920, zoomed)." : ".") +
+      (r.restored ? " Your timeline is as it was." :
+        ` The compound clip “${r.clip}” is still on your timeline: undo in Resolve, or decompose it (Clip > Decompose in Place).`) +
+      ((c.not_vertical || []).length ? " Resolve wouldn't make it vertical." : "") +
+      ((c.zoom_refused || []).length ? " Resolve wouldn't set the zoom." : ""));
+  }
+  // convert: the whole new timeline (New timeline from selection, with no words selected);
+  // otherwise just the compound clip (Ctrl+G)
+  async function timelineFromSelection(convert) {
+    if (busy) return;
+    busy = true;
+    setStatus(convert ? "Making a timeline from the clips selected in Resolve… (Resolve will flicker while it works)"
+                      : "Making a compound clip from the selection… (Resolve will flicker while it works)");
+    try {
+      const out = await api("/api/from_selection", { prefix: $("convName").value.trim() || "short",
+                                                     vertical: $("convVertical").checked, convert: !!convert }, 120000);
+      selectionResult(out.from_selection);
+      doc = out; render(true);
+    } catch (e) { banner(e.message); }
+    finally { busy = false; setStatus(""); }
+  }
+  let lastActionSeq = null;
+  function showLastAction(a) {  // Ctrl+G pressed in Resolve: show how it went
+    if (!a) return;
+    if (lastActionSeq === null) { lastActionSeq = a.seq; return; }  // (not what happened before this window opened)
+    if (a.running) { setStatus("Making a compound clip from the selection… (Resolve will flicker while it works)"); return; }
+    if (a.seq === lastActionSeq) return;
+    lastActionSeq = a.seq; setStatus("");
+    if (a.error) banner(a.error); else { selectionResult(a.result); loadDoc(); }
+  }
+  $("convert").onclick = async () => {
+    const prefix = $("convName").value.trim() || "short";
+    const vertical = $("convVertical").checked;
+    await applyDoc(api("/api/compounds", { prefix, vertical }), "Converting compound clips… (Resolve will flicker while it works)");
+    const c = doc && doc.converted;
+    if (!c) return;
+    const parts = [];
+    if (c.made.length) parts.push(`Made ${c.made.length}${c.vertical ? " vertical (1080 × 1920)" : ""} timeline${c.made.length > 1 ? "s" : ""}: ${c.made.join(", ")}.`);
+    if (c.zoomed) parts.push(`Video clips zoomed to ${c.zoom.toFixed(3)}.`);
+    if (c.zoom_refused && c.zoom_refused.length) parts.push(`Some clips on ${c.zoom_refused.join(", ")} didn’t take the zoom; set it in the Inspector.`);
+    if (c.not_vertical && c.not_vertical.length) parts.push(`Resolve didn’t accept the vertical resolution for ${c.not_vertical.join(", ")}; set it in Timeline Settings.`);
+    if (c.skipped.length) parts.push(`${c.skipped.length} already converted.`);
+    if (c.filed) parts.push(`Moved ${c.filed} compound clip${c.filed > 1 ? "s" : ""} into the “Compound Clips” bin.`);
+    if (c.file_error) parts.push(c.file_error);
+    if (c.failed) parts.push(`Stopped at “${c.failed[0]}”: ${c.failed[1]}`);
+    if (!c.made.length && !c.skipped.length && !c.failed) parts.push("Nothing to convert.");
+    toast(parts.join(" "), c.failed ? "" : "info");
+    if (c.failed && /shortcut/i.test(c.failed[1])) $("shortcuts").click();
+    delete doc.converted;
+  };
+  function editWord(i) {
+    const el = els[i]; const before = el.textContent; editing = el;
+    el.contentEditable = "true"; el.focus();
+    const sel = getSelection(); const r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r);
+    const finish = (save) => {
+      el.removeEventListener("keydown", key); el.removeEventListener("blur", blur);
+      el.contentEditable = "false"; editing = null; getSelection().removeAllRanges();
+      const txt = el.textContent.trim();
+      if (!save || !txt || txt === before) { el.textContent = before; return; }
+      const core = (w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      const wrong = core(before), right = core(txt);
+      const others = wrong && right && wrong.toLowerCase() !== right.toLowerCase()
+        ? doc.tokens.filter((t, k) => k !== i && t.k === "word" && core(t.t).toLowerCase() === wrong.toLowerCase()).length : 0;
+      applyDoc(api("/api/correct", { id: doc.tokens[i].id, text: txt, version: doc.version }), "Saving correction…").then(() => {
+        if (!others) return;
+        banner(`“${wrong}” appears ${others} more time${others === 1 ? "" : "s"}. Fix every one the same way? ` +
+               `This adds “${wrong.toLowerCase()} → ${right}” to the glossary, so it's also fixed in new transcriptions and subtitles.`,
+          [["Fix them all", async () => {
+            try {
+              const st = await api("/api/state", undefined, 4000);
+              const names = (st.settings.names || []).concat([`${wrong.toLowerCase()} → ${right}`]);
+              await applyDoc(api("/api/names", { names }), "Updating the glossary…");
+              toast(`Every “${wrong}” is now “${right}”.`, "info");
+            } catch (e) { toast(e.message); }
+          }]]);
+      });
+    };
+    const key = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") finish(false); };
+    const blur = () => finish(true);
+    el.addEventListener("keydown", key); el.addEventListener("blur", blur);
+  }
+
+  // ---------- keyboard ----------
+  // One spelling per shortcut, matching the server's: Ctrl, Cmd, Alt, Shift, then the key.
+  function comboOf(e) {
+    const named = { " ": "Space", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down" };
+    let k = named[e.key] || (e.code.startsWith("Key") ? e.code.slice(3)
+      : e.code.startsWith("Digit") ? e.code.slice(5)
+      : e.code === "BracketLeft" ? "[" : e.code === "BracketRight" ? "]" : e.key);
+    if (k.length === 1) k = k.toUpperCase();
+    const parts = [];
+    if (e.ctrlKey) parts.push("Ctrl"); if (e.metaKey) parts.push("Cmd");
+    if (e.altKey) parts.push("Alt"); if (e.shiftKey) parts.push("Shift");
+    return [...parts, k].join("+");
+  }
+  // A clicked button or tick box would otherwise keep the keyboard, and the browser would "press" it on
+  // Space too, undoing the panel's play/stop. So controls hand the keyboard back once clicked.
+  document.addEventListener("click", (e) => {
+    const c = e.target.closest && e.target.closest("button, input[type=checkbox], input[type=range]");
+    if (c && !c.closest("dialog, .lvpick") && !c.hasAttribute("data-keep-focus")) setTimeout(() => { if (document.activeElement === c) { c.blur(); docEl.focus({ preventScroll: true }); } }, 0);
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.code === "Space" && e.target.matches && e.target.matches("button, input[type=checkbox]") && !e.target.closest("dialog, .lvpick"))
+      e.preventDefault();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && !e.altKey && e.code === "KeyF") { e.preventDefault(); $("q").focus(); $("q").select(); return; }
+    if (e.key === "F3" && $("q").value.trim()) { e.preventDefault(); stepHit(e.shiftKey ? -1 : 1); return; }
+    // typing fields keep their keys; tick boxes and buttons don't (Space there means play/stop)
+    const inField = e.target.matches("input:not([type=checkbox]):not([type=range]), select, textarea") || editing
+      || $("keysDlg").open || $("namesDlg").open || $("helpDlg").open;
+    if (inField) return;
+    const combo = comboOf(e);
+    const keys = keyInfo ? keyInfo.keys : {};
+    if (combo === keys.undo || (mod && e.code === "KeyZ" && !e.shiftKey)) { e.preventDefault(); if (!e.repeat) undo(); return; }
+    if (combo === keys.redo || (mod && e.code === "KeyZ" && e.shiftKey) || (mod && e.code === "KeyY")) {
+      e.preventDefault(); if (!e.repeat) redo(); return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g") {
+      e.preventDefault(); timelineFromSelection(); return;
+    }
+    if (view === "timeline" && mod && !e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault(); if (e.shiftKey) redo(); else undo(); return;
+    }
+    if (view !== "transcript" && !mod && !e.altKey) {
+      if (e.code === "Space") { e.preventDefault(); if (!e.repeat) resolvePlay(); return; }
+      if (view === "timeline" && (e.key === "-" || e.key === "=" || e.key === "+")) {
+        e.preventDefault(); tlSetZoom(TL.pps * (e.key === "-" ? 0.7 : 1.43), null); return;
+      }
+      if (view === "timeline" && e.key === "\\") { e.preventDefault(); tlFit(); return; }
+      if (view === "timeline" && (e.key === "Delete" || e.key === "Backspace") && TL.sel) { e.preventDefault(); tlCut(); return; }
+      if (view === "timeline" && e.key === "Escape" && TL.sel) { TL.sel = null; MK.headX = -1; setStatus(""); tlHead(); return; }
+      if (view === "timeline" && !e.shiftKey && (e.key === "q" || e.key === "Q" || e.key === "w" || e.key === "W")) {
+        e.preventDefault(); tlTrim(e.key.toLowerCase()); return;
+      }
+      if (e.key === "Enter" && caps && caps.cues && caps.cues.length) {
+        e.preventDefault();
+        const t = mkNow(); let i = caps.cues.findIndex(c => c.s <= t && t < c.e);
+        if (i < 0) i = caps.cues.findIndex(c => c.s >= t);
+        editCaption(i < 0 ? caps.cues.length - 1 : i);
+        return;
+      }
+      return;
+    }
+    if (e.code === "Space" && !mod && !e.altKey) {
+      // the scripting API has no play button: press Space in Resolve instead of scrolling here
+      e.preventDefault();
+      if (!e.repeat && keyInfo && keyInfo.available) api("/api/play", {}).catch(err => toast(err.message));
+      return;
+    }
+    if (view === "captions") return;
+    if ((e.key === "Backspace" || e.key === "Delete") && range()) {
+      e.preventDefault();
+      if (!e.repeat) deleteSelection();
+      return;
+    }
+    if (!doc || !els.length) return;
+    if (e.key === "Escape") { if (silencePv) { silenceCancel(); return; } if (doc && doc.analysis && doc.analysis.matches && doc.analysis.id !== anaHidden && view === "transcript") { bleedCancel(); return; } clearSel(); return; }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const d = e.key === "ArrowRight" ? 1 : -1;
+      const base = focus >= 0 ? focus : Math.max(0, nowIdx);
+      const n = Math.min(els.length - 1, Math.max(0, base + d));
+      if (e.shiftKey && anchor >= 0) { select(anchor, n, true); markSel(); }
+      else { select(n, n, true); seek(doc.tokens[n].s); }
+    }
+  });
+
+  // ---------- search ----------
+  const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+  function runSearch(jump) {
+    hits.forEach(([a, b]) => { for (let i = a; i <= b; i++) els[i] && els[i].classList.remove("hit"); });
+    hits = []; hitAt = -1;
+    const q = $("q").value.trim().split(/\s+/).map(norm).filter(Boolean);
+    if (!q.length || !doc) { $("qCount").textContent = ""; return; }
+    const toks = doc.tokens; const words = [];
+    toks.forEach((t, i) => { if (t.k === "word") words.push(i); });
+    for (let w = 0; w + q.length <= words.length; w++) {
+      let ok = true;
+      for (let j = 0; j < q.length; j++) {
+        const n = norm(toks[words[w + j]].t);
+        if (j === q.length - 1 ? !n.startsWith(q[j]) : n !== q[j]) { ok = false; break; }
+      }
+      if (ok) hits.push([words[w], words[w + q.length - 1]]);
+    }
+    hits.forEach(([a, b]) => { for (let i = a; i <= b; i++) els[i].classList.add("hit"); });
+    $("qCount").textContent = hits.length ? `${hits.length} found` : "None";
+    if (jump && hits.length) gotoHit(0);
+  }
+  function gotoHit(n) {
+    if (!hits.length) return;
+    hitAt = (n + hits.length) % hits.length;
+    const [a, b] = hits[hitAt];
+    select(a, b, true); seek(doc.tokens[a].s);
+    $("qCount").textContent = `${hitAt + 1} of ${hits.length}`;
+  }
+  $("q").addEventListener("input", () => runSearch(false));
+  // next / previous match: the first step goes to the first match (or, going back, the last)
+  function stepHit(dir) {
+    if (!hits.length) runSearch(false);
+    if (!hits.length) return;
+    gotoHit(hitAt < 0 ? (dir > 0 ? 0 : hits.length - 1) : hitAt + dir);
+  }
+  $("q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); stepHit(e.shiftKey ? -1 : 1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); stepHit(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); stepHit(-1); }
+    else if (e.key === "Escape") { $("q").value = ""; runSearch(false); docEl.focus(); }
+  });
+  $("qNext").onclick = () => { stepHit(1); $("q").focus(); };
+  $("qPrev").onclick = () => { stepHit(-1); $("q").focus(); };
+
+  // ---------- playhead ----------
+  // (while Resolve plays, the helper stops it, moves the playhead and plays on; with Back to Resolve
+  // off, the panel then takes the keyboard back)
+  function seek(t) {
+    playheadMoved(t);
+    api("/api/seek", { t, come_back: $("handback").getAttribute("aria-pressed") !== "true" }).catch(e => toast(e.message));
+  }
+  function findTok(t) {
+    let lo = 0, hi = starts.length - 1, ans = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (starts[m] <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+    if (ans >= 0 && t >= doc.tokens[ans].e) return -1;
+    return ans;
+  }
+  // The playhead as last read from Resolve, plus how fast it's moving, so the highlight can
+  // move word by word between readings instead of jumping every few words.
+  const ph = { t: null, at: 0, rate: 0 };
+  const predict = () => ph.t == null ? null : ph.t + ph.rate * Math.max(0, performance.now() - ph.at) / 1000;
+  // Just after you press play or stop in the panel, replies from the helper that were already on their
+  // way still describe the moment before: for a short while, ones that contradict the press are ignored.
+  const pressed = { until: 0, playing: false };
+  const stale = (rate) => performance.now() < pressed.until && !!rate !== pressed.playing;
+  // The helper's clock as a line (position `pos` at wall-clock `wall`, moving at `rate`). The panel
+  // and the helper share the computer's clock, so this gives the exact position at any moment,
+  // however long the reply took to arrive. (Timing each reply instead made the highlight wobble.)
+  window.__textEditPlayhead = () => predict();
+  const fromLine = (L) => { ph.t = L.pos; ph.at = L.wall * 1000 - performance.timeOrigin; ph.rate = L.rate; };
+  function showNow(t) {
+    if (view !== "transcript") return showCap(t);
+    const i = t == null ? -1 : findTok(t);
+    if (i === nowIdx) return;
+    if (els[nowIdx]) els[nowIdx].classList.remove("now");
+    nowIdx = i;
+    if (!els[i]) return;
+    els[i].classList.add("now");
+    const follow = $("follow").getAttribute("aria-pressed") === "true";
+    if (follow && !dragging && performance.now() - lastUserScroll > 3000) {
+      const r = els[i].getBoundingClientRect(), v = docEl.getBoundingClientRect();
+      if (r.top < v.top + 40 || r.bottom > v.bottom - 40) {
+        const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        els[i].scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+        setTimeout(() => { lastUserScroll = 0; }, 600);
+      }
+    }
+  }
+  function playheadMoved(t) {  // a click in the panel: show it at once, don't wait for Resolve
+    // while playing, it carries on from the word clicked (a moment later, as Resolve stops and starts)
+    const playing = !!ph.rate;
+    ph.t = t; ph.at = performance.now() + (playing ? 250 : 0); ph.rate = playing ? 1 : 0;
+    if (playing) { pressed.until = performance.now() + 900; pressed.playing = true; }
+    showNow(t);
+  }
+  async function pollPlayhead() {
+    if (doc && (els.length || view !== "transcript") && !document.hidden) {
+      try {
+        const sent = performance.now();
+        const { t, rate, watching, line } = await api("/api/playhead", undefined, 3000);
+        const at = (sent + performance.now()) / 2;  // when Resolve most likely read it
+        if (stale(rate)) { /* from before the press: ignore */ }
+        else if (t == null) { ph.t = null; ph.rate = 0; }
+        else if (line && (rate || watching)) fromLine(line);  // exact, whenever the reply arrives
+        else if (rate) {
+          // the helper is running its own clock while Resolve plays (Resolve doesn't report it)
+          ph.t = t; ph.at = at; ph.rate = rate;
+        } else if (watching) {
+          // the helper sees every play and stop (its key watcher, and its own presses), so when it
+          // says stopped, it's stopped: no guessing from one reading to the next
+          ph.t = t; ph.at = at; ph.rate = 0;
+        } else {
+          if (ph.t != null && at > ph.at) {
+            const r = (t - ph.t) / ((at - ph.at) / 1000);
+            const expected = predict();
+            const jumped = expected != null && Math.abs(t - expected) > 0.35 && ph.rate;
+            if (Math.abs(t - ph.t) < 1e-4) ph.rate = 0;                 // stopped
+            else if (jumped) ph.rate = 0;                                // a seek: wait for the next reading
+            else if (Math.abs(r - 1) < 0.2) ph.rate = 1;                 // normal play (readings are frame-rounded)
+            else ph.rate = Math.abs(r) > 0.2 && Math.abs(r) < 8 ? r : 0; // J/L shuttle, or a jump
+          }
+          ph.t = t; ph.at = at;
+        }
+        showNow(predict());
+      } catch (e) { /* connection shown elsewhere */ }
+    }
+    setTimeout(pollPlayhead, 120);
+  }
+  // The helper's own playback clock, read without involving Resolve: this is what moves the
+  // highlight while playing, because Resolve doesn't report the playhead during playback.
+  let lastSeq = -1, keyNoteTimer = null;
+  async function pollTransport() {
+    if (doc && (els.length || view !== "transcript") && !document.hidden) {
+      try {
+        const tr = await api("/api/transport", undefined, 800);
+        const now = performance.now();
+        if (stale(tr.rate)) { /* from before the press: ignore */ }
+        else if (tr.line && (tr.rate || (ph.rate && (tr.seq !== lastSeq || tr.watching)))) {
+          const wasPlaying = !!ph.rate;
+          fromLine(tr.line);
+          if (wasPlaying && !tr.rate) showNow(predict());
+        } else if (tr.rate && tr.t != null) {
+          const drift = ph.t == null ? Infinity : Math.abs(predict() - tr.t);
+          if (!ph.rate || tr.seq !== lastSeq || drift > 0.25) { ph.t = tr.t; ph.at = now; ph.rate = tr.rate; }
+        } else if (ph.rate && (tr.seq !== lastSeq || tr.watching)) {
+          // stopped: hold where the clock stopped until Resolve reports the exact frame
+          ph.rate = 0;
+          if (tr.t != null) { ph.t = tr.t; ph.at = now; showNow(tr.t); }
+        }
+        if (tr.key && tr.seq !== lastSeq && lastSeq !== -1 && tr.key.ago < 2) {
+          setStatus(`${tr.key.name === "space" ? "Space" : tr.key.name.toUpperCase()} seen in Resolve`);
+          clearTimeout(keyNoteTimer); keyNoteTimer = setTimeout(() => setStatus(""), 1500);
+        }
+        lastSeq = tr.seq;
+        $("build").classList.toggle("following", !!tr.rate);
+        $("build").textContent = tr.rate ? `▶ Following playback${Math.abs(tr.rate) !== 1 ? ` (${tr.rate}×)` : ""}`
+          : "FS204 2nd Edition ver." + (window.__build || UI_BUILD);
+      } catch (e) { /* the playhead check reports connection problems */ }
+    }
+    setTimeout(pollTransport, 100);
+  }
+
+  (function tick() {
+    if (ph.rate && doc && els.length) {
+      const t = predict();
+      if (t > doc.tokens[doc.tokens.length - 1].e || t < 0) ph.rate = 0;  // ran off the timeline
+      else showNow(t);
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  // ---------- state / sync ----------
+  async function loadDoc() {
+    try {
+      const fresh = await api("/api/doc");
+      const sameTimeline = doc && doc.timeline.name === fresh.timeline.name;
+      doc = fresh; render(sameTimeline);
+      setStatus("");
+    } catch (e) {
+      if (doc) {
+        // keep the transcript on screen while Resolve is busy; the next check tries again
+        doc.sig = null;
+        setStatus(e.message.includes("busy") || e.status === 504 ? "Waiting for Resolve…" : e.message);
+      } else {
+        empty("Can’t read the timeline", e.message + " Press Refresh to try again.");
+      }
+    }
+  }
+  // When the helper's watchdog sees a job stop making progress, offer a restart (and say the log
+  // now records where it was stuck, which is what's needed to fix the cause)
+  function showStalled(job) {
+    const have = msgs.find(m => m.tag === "stalled");
+    if (!job || !job.running || !job.stalled) { if (have) dismissMsg(have); return; }
+    if (have) return;
+    banner(`${job.file || "This job"} hasn't moved for ${Math.round(job.stalled / 60)} minutes. Restarting the helper ` +
+           "usually gets it going again (press Transcribe or Align timing afterwards to carry on). Where it was stuck " +
+           "has been written to server.log: sending that helps fix the cause.",
+           [["Restart the helper", async () => {
+              if (!window.textEditHelper) { toast("Close and reopen this window to restart the helper."); return; }
+              setStatus("Restarting the helper…");
+              const r = await window.textEditHelper.restart();
+              if (r && r.error) toast(r.error);
+            }]], "stalled");
+  }
+  let noTimelineShown = false;
+  async function pollState() {
+    let next = 700;  // quick enough that edits made in Resolve show up almost at once
+    try {
+      const s = await api("/api/state");
+      showLastAction(s.last_action);
+      if (s.restarted) {  // the helper stopped unexpectedly and the plugin started it again
+        banner(`The helper stopped unexpectedly and was started again (${s.restarted}). Anything it was in the middle ` +
+               "of, such as a transcription or alignment, needs starting again: press the same button. What made it stop " +
+               "is at the end of server.log; please send it if this keeps happening.");
+        api("/api/settings", { restart_seen: true }).catch(() => {});
+        setStatus("");
+      }
+      $("dot").classList.toggle("on", !!s.connected);
+      $("connText").textContent = s.connected ? "Connected to Resolve" : "Not connected";
+      if (!s.connected && doc && /busy|timeline/i.test(s.error || "")) {
+        // Resolve is switching or loading a timeline: keep showing what we have
+        setStatus("Waiting for Resolve…");
+      } else if (!s.connected) {
+        doc = null; $("tlName").textContent = "";
+        empty("Not connected to Resolve", s.error || "");
+      } else {
+        const job = s.job || {};
+        jobRunning = !!job.running;
+        if (job.running) {
+          next = 600;
+          const pct = Math.round((job.progress || 0) * 100);
+          const doing = { levels: "Measuring levels in", refine: "Sharpening word timing in",
+                          fill: "Transcribing missed speech in", bleed: "Muting bleed: cutting the dialogue tracks",
+                          align: `Aligning words${job.model === "mms" ? " (MMS)" : ""}${job.device ? " on the " + job.device : ""} in` }[job.what] || "Transcribing";
+          // a download says how far it's got; otherwise the step and its progress
+          setStatus(job.what === "bleed_scan" || job.what === "sync" || job.what === "multicam" || job.what === "export" ? `${job.note || "Working"} · ${pct}%`
+                    : job.what === "bleed" ? `${doing} · ${pct}% (Resolve will flicker while it works)`
+                    : job.note ? `${job.note} · for ${job.file || ""} (${job.done + 1} of ${job.total})`
+                             : `${doing} ${job.file || ""} (${job.done + 1} of ${job.total}) · ${pct}%`);
+          showStalled(job);
+          $("progress").querySelector("i").style.width = (((job.done || 0) + (job.progress || 0)) / Math.max(1, job.total) * 100) + "%";
+          $("transcribe").disabled = $("retranscribe").disabled = true;
+          // the transcript keeps following Resolve while a job runs (switching timelines during an
+          // analysis or transcription shows that timeline's transcript); not while Mute Bleed's
+          // in-place fallback is cutting the timeline itself
+          if (!busy && doc && job.what !== "bleed") {
+            const { sig } = await api("/api/sig", undefined, 4000);
+            if (sig !== doc.sig) {
+              await loadDoc();
+              if (view === "captions" && !capDirty && !editing) await loadCaptions();
+            }
+          }
+        } else if (jobWasRunning) {
+          $("transcribe").disabled = $("retranscribe").disabled = false;
+          $("progress").querySelector("i").style.width = "0";
+          setStatus("");
+          if (job.error) toast(job.error);
+          else if (job.stopped) toast("Stopped.", "info");
+          else if (job.bleed_preview) {  // the analysis is ready: Mute Bleed and Create Edit can be pressed (the page isn't changed)
+            const A = job.bleed_preview;
+            toast(`Analyzed “${A.timeline}”: Mute Bleed and Create Edit are ready.`, "info");
+            loadDoc();
+          }
+          else if (job.sync) {
+            const r = job.sync;
+            banner(`Organized onto a new timeline, “${r.timeline}”: ${r.placed} of ${r.total} clip${r.total === 1 ? "" : "s"} placed. Your original is unchanged.` +
+              (r.unplaced && r.unplaced.length ? ` Not placed: ${r.unplaced.slice(0, 6).map(u => u.why ? `${u.clip} (${u.why})` : u.clip).join(", ")}${r.unplaced.length > 6 ? "…" : ""}.` : "") +
+              (r.warnings && r.warnings.length ? " " + r.warnings.slice(0, 4).join(" ") : "") +
+              (r.drift && r.drift.length ? ` ${r.drift.length} long recording${r.drift.length === 1 ? "" : "s"} drift out of time by the end: check them.` : ""),
+              [["OK", () => {}]]);
+          }
+          else if (job.multicam) {
+            const r = job.multicam;
+            const share = (r.live || []).map(x => `V${x.track} (${x.who}) ${Math.round(x.share * 100)}%`).join(", ");
+            banner(`Multi-camera edit on a new timeline, “${r.timeline}”: ${r.shots} shots; ${share}.` +
+              ((r.notes || []).length ? " Rules used: " + r.notes.join("; ") + "." : "") +
+              (r.tail ? " The ending’s fade-out is set by length; Resolve’s OTIO doesn’t carry the fade’s curve, so set it to exponential on the clip if it isn’t." : "") +
+              ` Your original, “${r.original}”, is unchanged. Undo goes back to it and deletes the new one.`,
+              [["Undo multi-cam edit", async () => {
+                try { const u = await api("/api/multicam_undo", {}); toast(`Back on “${u.timeline}”; the multi-cam copy was deleted.`, "info"); loadDoc(); }
+                catch (e) { toast(e.message); }
+              }]]);
+          }
+          else if (job.bleed) {
+            const r = job.bleed;
+            banner((r.method === "otio"
+                ? (r.muted || !r.lowered
+                    ? `Bleed muted on a new timeline, “${r.timeline}”: ${r.muted} piece${r.muted === 1 ? "" : "s"} switched off (${r.seconds} s). `
+                    : `Backchannels softened on a new timeline, “${r.timeline}”. `) +
+                  (r.lowered ? tr(`${r.lowered} backchannel${r.lowered === 1 ? "" : "s"} softened.`) + " " : "") +
+                  `Your original, “${r.original}”, is unchanged. Undo goes back to it and deletes the new one.`
+                : `Bleed muted: ${r.muted} piece${r.muted === 1 ? "" : "s"} switched off (${r.seconds} s), ${r.cuts} cuts on the dialogue tracks.` +
+                  (r.missed ? ` ${r.missed} cut${r.missed === 1 ? "" : "s"} didn't land, so a little bleed may remain there.` : "") +
+                  " The video wasn't touched. Undo switches the pieces back on (the cuts stay, silently)."),
+              [["Undo bleed muting", async () => {
+                try {
+                  const u = await api("/api/bleed_undo", {});
+                  toast(u.timeline ? `Back on “${u.timeline}”; the muted copy was deleted.` : `${u.restored} pieces switched back on.`, "info");
+                  loadDoc();
+                }
+                catch (e) { toast(e.message); }
+              }]]);
+          }
+          else if (job.device) {
+            // the result stays on screen until closed (it's also in server.log, as [timing] lines);
+            // when both models have aligned a recording, it says how closely they agree
+            const ag = Object.entries(job.agreement || {});
+            const who = job.model === "mms" ? "MMS" : "wav2vec 2.0";
+            banner(`Word timings aligned by ${who}, on the ${job.device}.` +
+              (job.device === "CPU" ? " It couldn't use the GPU: server.log says why ([timing] lines)." : "") +
+              ag.map(([file, a]) => ` ${file}: the two models put word starts ${a.median_ms} ms apart typically; ` +
+                `${Math.round(a.within_frame * 100)}% within a frame, ${Math.round(a.over_100ms * 100)}% more than 100 ms apart.`).join(""));
+          }
+          else if (job.export) showExported(job.export, $("exportModels").checked);
+          else if (job.total === 0) toast("Everything is already transcribed.", "info");
+          await loadDoc();
+          if (analyzeAfterTranscribing) {  // (Analyze pressed before the transcription: now the analysis)
+            analyzeAfterTranscribing = false;
+            if (!job.error && !job.stopped && doc) bleedAnalyze(null, true);
+          }
+        } else if (!s.timeline) {  // connected, but no timeline open (Organize & sync can use the Media Pool)
+          if (doc || !noTimelineShown) {
+            doc = null; $("tlName").textContent = ""; noTimelineShown = true;
+            empty("No timeline open", "Open a timeline in Resolve. Organize & sync (on Setup & Processing) can make one from everything in the Media Pool.");
+          }
+        } else if (!doc) {
+          noTimelineShown = false;
+          await loadDoc();
+        } else if (!busy) {
+          const { sig } = await api("/api/sig", undefined, 4000);
+          if (sig !== doc.sig) {
+            await loadDoc();
+            if (view === "captions" && !capDirty && !editing) await loadCaptions();
+          }
+        }
+        jobWasRunning = !!job.running;
+      }
+    } catch (e) {
+      $("dot").classList.remove("on");
+      $("connText").textContent = e.status === 504 ? "Waiting for Resolve…" : "Helper not running";
+    }
+    setTimeout(pollState, next);
+  }
+  function renderTracks() {
+    const tr = doc.tracks;
+    const make = (el, kind, n, names, chosen) => {
+      el.innerHTML = "";
+      if (!n) { const x = document.createElement("span"); x.className = "none"; x.textContent = "None"; el.appendChild(x); return; }
+      for (let i = 1; i <= n; i++) {
+        const b = document.createElement("button"); b.className = "btn";
+        const on = chosen.includes(i);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        const label = names[i - 1] || "";
+        const tag = (kind === "audio" ? "A" : "V") + i;
+        b.textContent = /^(Audio|Video) \d+$/.test(label) || !label ? tag : `${tag} ${label}`;
+        b.title = on ? `Click to leave ${tag} out` : `Click to include ${tag}`;
+        b.onclick = async () => {
+          const next = on ? chosen.filter(x => x !== i) : [...chosen, i];
+          if (kind === "audio" && !next.length) { toast("Keep at least one dialogue track selected.", "info"); return; }
+          try {
+            await api("/api/settings", kind === "audio" ? { tracks: next } : { video_tracks: next });
+            await loadDoc();
+            if (view === "captions")  // (the editor shows what's on Subtitle 1, made earlier)
+              banner(tr("The captions here are the subtitles already on the timeline, so they don't change. The new track choice is used when you make subtitles again from the transcript."),
+                     [["Remake subtitles", () => $("subs").click()], ["Later", () => {}]]);
+          } catch (e) { toast(e.message); }
+        };
+        el.appendChild(b);
+      }
+    };
+    make($("aTracks"), "audio", tr.audio_names.length, tr.audio_names, tr.audio);
+    make($("vTracks"), "video", tr.video_names.length, tr.video_names, tr.video);
+  }
+  $("model").onchange = (e) => api("/api/settings", { model: e.target.value });
+  $("lang").onchange = (e) => api("/api/settings", { language: e.target.value });
+  $("namesBtn").onclick = async () => {
+    try {
+      const st = await api("/api/state", undefined, 4000);
+      $("namesText").value = (st.settings.names || []).join("\n");
+    } catch (e) { $("namesText").value = ""; }
+    $("namesDlg").showModal();
+    $("namesText").focus();
+  };
+  $("namesDlg").addEventListener("close", async () => {
+    if ($("namesDlg").returnValue !== "save") return;
+    const names = $("namesText").value.split("\n").map(x => x.trim()).filter(Boolean);
+    try { await applyDoc(api("/api/names", { names }), "Updating the glossary…"); toast(`${names.length} glossary ${names.length === 1 ? "entry" : "entries"} saved.`, "info"); }
+    catch (e) { toast(e.message); }
+  });
+  $("timing").onchange = async (e) => {
+    try {
+      const st = await api("/api/settings", { timing: e.target.value });
+      window.__alignReady = st.settings.align_ready;
+      if ((e.target.value === "align" || e.target.value === "mms") && !st.settings.align_ready)
+        toast(`${e.target.value === "mms" ? "MMS (about 0.6–1.2 GB)" : "wav2vec 2.0 (about 380 MB)"} downloads the first time it's used.`, "info");
+      loadDoc();
+    } catch (err) { toast(err.message); }
+  };
+  async function transcribe(force) {
+    try {
+      $("transcribe").disabled = $("retranscribe").disabled = true;
+      jobWasRunning = true;
+      await api("/api/transcribe", { force: force === true });
+      setStatus("Loading speech model…");
+    } catch (e) { toast(e.message); $("transcribe").disabled = $("retranscribe").disabled = false; }
+  }
+  async function loadKeys() {
+    try {
+      keyInfo = await api("/api/keys");
+      mode = keyInfo.mode;  // (Resolve makes the edits; the plugin rebuilds only where it can't)
+      $("shortcuts").hidden = !keyInfo.available;
+      if (keyInfo.available && !loadKeys.done) { $("inout").setAttribute("aria-pressed", "true"); $("handback").setAttribute("aria-pressed", "true"); }
+      $("handback").hidden = !keyInfo.available;
+      loadKeys.done = true;
+    } catch (e) {}
+  }
+  function fillKeyFields(keys) {
+    const box = $("keyFields"); box.innerHTML = "";
+    for (const [cmd, label] of Object.entries(keyInfo.labels)) {
+      const l = document.createElement("label"); l.textContent = label;
+      const i = document.createElement("input"); i.type = "text"; i.dataset.cmd = cmd; i.value = keys[cmd] || "";
+      if (cmd === "decompose") i.placeholder = "Not set: assign one in Resolve first";
+      i.addEventListener("keydown", (e) => {
+        // press the shortcut itself to record it
+        if (["Shift", "Control", "Alt", "Meta"].includes(e.key) || e.key === "Tab") return;
+        e.preventDefault();
+        const parts = [];
+        if (e.ctrlKey) parts.push("Ctrl"); if (e.metaKey) parts.push("Cmd");
+        if (e.altKey) parts.push("Alt"); if (e.shiftKey) parts.push("Shift");
+        const named = { " ": "Space", "ArrowLeft": "Left", "ArrowRight": "Right", "ArrowUp": "Up", "ArrowDown": "Down" };
+        let k = named[e.key] || (e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.key);
+        if (e.code === "BracketLeft") k = "["; if (e.code === "BracketRight") k = "]";
+        parts.push(k.length === 1 ? k.toUpperCase() : k);
+        i.value = parts.join("+");
+      });
+      l.appendChild(i); box.appendChild(l);
+    }
+  }
+  function showPlayVia() {
+    const api_ = keyInfo && keyInfo.play_via === "api";
+    $("playVia").textContent = api_
+      ? "Play and stop use Resolve's own play command: no window switching."
+      : "In the Timeline and Captions views, the panel plays and stops Resolve with the Stop and Play forward keys above (K and L by default), which always do the same thing whatever Resolve is doing. If Resolve's own play command works on your version, it's quicker and never switches windows.";
+  }
+  $("playTest").onclick = async () => {
+    try { await api("/api/playtest", { action: "play" }); $("playAsk").hidden = false; }
+    catch (e) { toast(e.message); }
+  };
+  const playAnswer = async (works) => {
+    $("playAsk").hidden = true;
+    try {
+      if (works) await api("/api/playtest", { action: "stop" });
+      keyInfo = await api("/api/keys", { play_via: works ? "api" : "keys" });
+      showPlayVia();
+      toast(works ? "Play and stop will use Resolve's own command." : "Play and stop will keep pressing Space in Resolve.", "info");
+    } catch (e) { toast(e.message); }
+  };
+  $("playYes").onclick = () => playAnswer(true);
+  $("playNo").onclick = () => playAnswer(false);
+  $("shortcuts").onclick = async () => {
+    await loadKeys(); if (!keyInfo) return;
+    const ps = $("preset"); ps.innerHTML = "";
+    for (const [k, label] of Object.entries(keyInfo.presets)) { const o = document.createElement("option"); o.value = k; o.textContent = label; ps.appendChild(o); }
+    if (keyInfo.preset === "custom") { const o = document.createElement("option"); o.value = "custom"; o.textContent = "Custom"; ps.appendChild(o); }
+    ps.value = keyInfo.preset;
+    fillKeyFields(keyInfo.keys);
+    showPlayVia(); $("playAsk").hidden = true;
+    ps.onchange = () => { if (keyInfo.preset_keys[ps.value]) fillKeyFields(keyInfo.preset_keys[ps.value]); };
+    $("keysDlg").showModal();
+  };
+  $("saveKeys").onclick = async (e) => {
+    e.preventDefault();
+    const keys = {}; $("keyFields").querySelectorAll("input").forEach(i => keys[i.dataset.cmd] = i.value);
+    const preset = $("preset").value;
+    const same = keyInfo.preset_keys[preset] && Object.entries(keys).every(([k, v]) => keyInfo.preset_keys[preset][k] === v);
+    try {
+      keyInfo = await api("/api/keys", same ? { preset } : { keys });
+      $("keysDlg").close(); toast("Shortcuts saved.", "info");
+    }
+    catch (err) { toast(err.message); }
+  };
+  // the converted-timeline name and the Vertical choice are remembered too
+  try {
+    const n = localStorage.getItem("te-conv-name"); if (n) $("convName").value = n;
+    const v = localStorage.getItem("te-conv-vertical"); if (v !== null) $("convVertical").checked = v === "1";
+  } catch (e) {}
+  $("convVertical").addEventListener("change", () => {
+    try { localStorage.setItem("te-conv-vertical", $("convVertical").checked ? "1" : "0"); } catch (e) {}
+  });
+  $("convName").addEventListener("change", () => {
+    const v = $("convName").value.trim();
+    if (!v) $("convName").value = "short";
+    try { localStorage.setItem("te-conv-name", $("convName").value); } catch (e) {}
+  });
+  $("convName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("convert").click(); });
+
+  // ---------- text appearance (remembered on this computer) ----------
+  function applyText() {
+    const root = document.documentElement.style;
+    root.setProperty("--read", `var(--${$("font").value})`);
+    root.setProperty("--read-size", $("size").value + "px");
+    try { localStorage.setItem("te-text", JSON.stringify({ font: $("font").value, size: $("size").value })); } catch (e) {}
+  }
+  try {
+    const t = JSON.parse(localStorage.getItem("te-text") || "{}");
+    if (t.font) $("font").value = t.font;
+    if (t.size) $("size").value = t.size;
+  } catch (e) {}
+  $("font").onchange = $("size").onchange = applyText;
+  applyText();
+  $("refresh").onclick = async () => {
+    busy = false;
+    await applyDoc(api("/api/refresh", {}), "Reloading…");
+    render(false);
+  };
+  $("transcribe").onclick = () => transcribe(false);
+  $("retranscribe").onclick = () => transcribe(true);
+  for (const id of ["follow", "inout", "handback"]) {
+    $(id).onclick = () => { const b = $(id); b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"); };
+  }
+
+  (async () => {
+    try {
+      const ping = await api("/api/ping");
+      window.__build = ping.build || "?";
+      $("build").textContent = "v" + window.__build;
+      if (ping.build !== UI_BUILD) {
+        const n = document.createElement("div"); n.className = "notice";
+        n.classList.add("banner");
+        n.textContent = `An older FS Text-based Editor helper (${ping.build || "before 1.6"}) is still running. Close this window and open FS Text-based Editor again from Workspace > Workflow Integrations to start the new one.`;
+        $("banners").appendChild(n);
+      }
+    } catch (e) {}
+    try {
+      const s = await api("/api/state");
+      $("model").value = s.settings.model; $("lang").value = s.settings.language;
+      $("timing").value = s.settings.timing || "sharpen"; window.__alignReady = s.settings.align_ready;
+      $("silenceGap").value = s.settings.silence_gap != null ? s.settings.silence_gap : 0.3;
+      $("silenceBreaths").value = s.settings.silence_breaths || "keep_before";
+    } catch (e) {}
+    await loadKeys();
+    pollState(); pollPlayhead(); pollTransport();
+  })();
+})();
+</script>
+</body>
+</html>

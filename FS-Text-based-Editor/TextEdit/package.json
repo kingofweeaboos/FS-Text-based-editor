@@ -1,0 +1,7 @@
+{
+  "name": "fs-text-based-editor",
+  "version": "2.41.1",
+  "description": "Text-based editing for DaVinci Resolve Studio",
+  "main": "main.js",
+  "productName": "FS Text-based Editor"
+}
